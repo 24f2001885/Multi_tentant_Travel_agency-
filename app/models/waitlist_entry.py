@@ -49,5 +49,4 @@ class WaitlistEntry(TenantScopedMixin, db.Model):
     user = db.relationship("User")
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] waitlist user={self.user_id} trek={self.trek_id} status={self.status}")
         return f"<WaitlistEntry {self.id} user={self.user_id} trek={self.trek_id} status='{self.status}'>"

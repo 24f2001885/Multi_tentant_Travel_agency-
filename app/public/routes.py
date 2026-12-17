@@ -26,7 +26,6 @@ def _is_safe_referrer(referrer: str) -> bool:
 @public_bp.route("/", endpoint="landing")
 def index():
     """Tenant landing page for anonymous visitors, or dashboard redirect for authenticated users."""
-    # print(f"[DEBUG] public route {request.path} org={getattr(g, 'organization_id', None)}")
     if current_user.is_authenticated:
         return redirect(_role_dashboard_url(current_user.role))
 

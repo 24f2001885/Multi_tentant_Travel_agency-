@@ -95,7 +95,6 @@ def resolve_tenant():
         request.path.startswith(p)
         for p in ("/platform", "/organizations", "/monitoring", "/backups", "/audit-logs", "/domains")
     ):
-        # print(f"[DEBUG] boundary host={host} path={request.path}")
         abort(404)
 
     # 5. Look up domain inside tenant_bypass
@@ -150,7 +149,6 @@ def resolve_tenant():
         g.organization = org
         if hasattr(g, "_login_user"):
             del g._login_user
-    # print(f"[DEBUG] tenant resolve host={host} -> org={getattr(g,'organization_id',None)}")
 
 
 def init_tenancy(app: Flask) -> None:

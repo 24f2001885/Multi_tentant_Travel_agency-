@@ -49,7 +49,5 @@ class Payment(TenantScopedMixin, db.Model):
     booking = db.relationship("Booking", back_populates="payments", lazy=True)
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] payment {self.id} channel={self.channel} route={self.route_transfer_status}")
-        # print(f"[DEBUG] {self.__class__.__name__} id={self.id} org={self.organization_id}")
         return f"<Payment {self.id} booking_id={self.booking_id} channel={self.channel} status={self.status} org={self.organization_id}>"
 

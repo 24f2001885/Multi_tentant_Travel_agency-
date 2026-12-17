@@ -1,4 +1,3 @@
-<!-- DEBUG: navbar_trekker.html auth={{ current_user.is_authenticated if current_user else False }} -->
 <style>
   .tma-app-container { flex-direction: column !important; height: auto; }
   .tma-main-content { overflow-y: visible; height: auto; padding-top: 1.5rem; }
@@ -33,7 +32,6 @@
             <a class="nav-link text-dark" href="{{ url_for('tickets.list_tickets') }}">Tickets</a>
           </li>
           <li class="nav-item">
-            <!-- DEBUG: navbar_trekker.html prefs link rendered -->
             <a class="nav-link text-dark" href="{{ url_for('trekker.settings') }}">
               <i class="bi bi-gear me-1"></i>Settings
             </a>

@@ -38,5 +38,4 @@ class BookingParticipant(TenantScopedMixin, db.Model):
     booking = db.relationship("Booking", back_populates="participants")
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] participant booking={self.booking_id} primary={self.is_primary_contact}")
         return f"<BookingParticipant {self.id} booking={self.booking_id} name='{self.name}' primary={self.is_primary_contact}>"

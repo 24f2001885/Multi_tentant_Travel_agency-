@@ -33,5 +33,4 @@ class RefundPolicy(TenantScopedMixin, db.Model):
     )
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] refund_policy {self.min_days_before_trip}-{self.max_days_before_trip} => {self.refund_percentage}%")
         return f"<RefundPolicy {self.min_days_before_trip}-{self.max_days_before_trip} => {self.refund_percentage}%>"

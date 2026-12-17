@@ -40,7 +40,6 @@ def create_call_request(
         status="new",
     )
     db.session.add(req)
-    # print(f"[DEBUG] call_request created name={name} phone_len={len(phone)}")
     return req
 
 

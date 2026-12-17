@@ -278,7 +278,6 @@ def create_app(config_object=None) -> Flask:
     from app.tenancy.theme_loader import setup_tenant_theme_loader
     setup_tenant_theme_loader(app)
 
-    # # print(f"[DEBUG] create_app v2: db={app.config.get('DATABASE_URL','')[:12]} converters={list(app.url_map.converters)}")
 
     # 8. CLI Commands
     @app.cli.command("seed-platform-admin")
@@ -303,6 +302,7 @@ def create_app(config_object=None) -> Flask:
                 existing.name = name.strip()
                 existing.set_password(password)
                 existing.is_active = True
+                existing.must_reset_password = True
                 db.session.commit()
                 click.echo(f"Updated Platform Admin '{clean_email}' password from environment (id={existing.id}).")
                 return
@@ -311,6 +311,7 @@ def create_app(config_object=None) -> Flask:
                 name=name.strip(),
                 email=clean_email,
                 is_active=True,
+                must_reset_password=True,
             )
             admin.set_password(password)
             db.session.add(admin)
@@ -422,7 +423,12 @@ def create_app(config_object=None) -> Flask:
                 p_email = os.environ.get("PLATFORM_ADMIN_EMAIL", "owner@platform.local").lower().strip()
                 p_name = os.environ.get("PLATFORM_ADMIN_NAME", "Platform Owner")
                 p_pass = os.environ.get("PLATFORM_ADMIN_PASSWORD", "change-me-platform-password")
-                creator = PlatformAdmin(name=p_name, email=p_email, is_active=True)
+                creator = PlatformAdmin(
+                    name=p_name,
+                    email=p_email,
+                    is_active=True,
+                    must_reset_password=True,
+                )
                 creator.set_password(p_pass)
                 db.session.add(creator)
                 db.session.flush()
@@ -498,6 +504,7 @@ def create_app(config_object=None) -> Flask:
             if existing_admin:
                 existing_admin.password_hash = generate_password_hash(admin_password)
                 existing_admin.is_active = True
+                existing_admin.must_reset_password = True
                 with tenant_bypass():
                     if not org.tenant_admin_user_id:
                         org.tenant_admin_user_id = existing_admin.id
@@ -517,6 +524,7 @@ def create_app(config_object=None) -> Flask:
                 password_hash=hashed_password,
                 role="admin",
                 is_active=True,
+                must_reset_password=True,
                 mobile_country_code=country_code,
                 mobile_number=mobile_num,
                 terms_accepted_at=None,  # completion gate forces acceptance

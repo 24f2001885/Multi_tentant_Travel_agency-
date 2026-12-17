@@ -2,7 +2,6 @@
 {% from "shared/_badge_macros.html" import status_badge %}
 {% block shell %}{% include "shared/sidebar_admin.html" %}{% endblock %}
 {% block content %}
-<!-- DEBUG: staff_detail.html role={{ staff.role_id }} -->
 <div class="mb-4 d-flex align-items-center gap-3">
   <img src="{{ staff.user.avatar_url if staff.user else '/static/img/default_avatar.svg' }}" 
        alt="{{ staff.user.name if staff.user else 'Staff' }}" 

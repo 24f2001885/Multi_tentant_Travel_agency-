@@ -264,7 +264,6 @@ def trek_new():
 @login_required
 @role_required("admin")
 def trek_edit(trek_id):
-    # print(f"[DEBUG] hashid route {request.path}")
     trek = db.session.get(Trek, trek_id)
     if trek is None:
         abort(404)
@@ -330,7 +329,6 @@ def trek_edit(trek_id):
 @login_required
 @role_required("admin")
 def trek_detail(trek_id):
-    # print(f"[DEBUG] hashid route {request.path}")
     trek = db.session.get(Trek, trek_id)
     if trek is None:
         abort(404)
@@ -359,7 +357,6 @@ def trek_detail(trek_id):
 @login_required
 @role_required("admin")
 def trek_transition(trek_id):
-    # print(f"[DEBUG] hashid route {request.path}")
     trek = db.session.get(Trek, trek_id)
     if trek is None:
         abort(404)
@@ -384,7 +381,6 @@ def trek_transition(trek_id):
 @login_required
 @role_required("admin")
 def assign_staff(trek_id):
-    # print(f"[DEBUG] hashid route {request.path}")
     trek = db.session.get(Trek, trek_id)
     if trek is None:
         abort(404)
@@ -409,7 +405,6 @@ def assign_staff(trek_id):
 @login_required
 @role_required("admin")
 def trek_delete(trek_id):
-    # print(f"[DEBUG] hashid route {request.path}")
     trek = db.session.get(Trek, trek_id)
     if trek is None:
         abort(404)
@@ -444,7 +439,6 @@ def bookings():
 @login_required
 @role_required("admin")
 def booking_detail(booking_id):
-    # print(f"[DEBUG] hashid route {request.path}")
     booking = db.session.get(Booking, booking_id)
     if booking is None:
         abort(404)
@@ -506,7 +500,6 @@ def payments_list():
 @login_required
 @role_required("admin")
 def payment_detail(payment_id):
-    # print(f"[DEBUG] hashid route {request.path}")
     payment = db.session.get(Payment, payment_id)
     if payment is None:
         abort(404)
@@ -617,7 +610,6 @@ def staff_create():
 @login_required
 @role_required("admin")
 def staff_detail(staff_id):
-    # print(f"[DEBUG] hashid route {request.path}")
     staff = db.session.get(StaffProfile, staff_id)
     if staff is None:
         abort(404)
@@ -634,7 +626,6 @@ def staff_approve(staff_id):
         abort(404)
 
     role_id_str = request.form.get("role_id", "").strip()
-    # print(f"[DEBUG] staff approve staff_id={staff_id} role_id={role_id_str}")
     if not role_id_str:
         flash("A role must be assigned when approving staff.", "danger")
         return redirect(url_for("admin.staff_list"))
@@ -667,7 +658,6 @@ def staff_approve(staff_id):
 @login_required
 @role_required("admin")
 def staff_action(staff_id):
-    # print(f"[DEBUG] hashid route {request.path}")
     form = StaffActionForm()
     if not form.validate_on_submit() or form.action.data not in ("approve", "blacklist"):
         flash("Invalid or unrecognized staff action.", "danger")
@@ -679,7 +669,6 @@ def staff_action(staff_id):
 
     if form.action.data == "approve":
         role_id_str = request.form.get("role_id", "").strip()
-        # print(f"[DEBUG] staff approve staff_id={staff_id} role_id={role_id_str}")
         if not role_id_str:
             flash("A role must be assigned when approving staff.", "danger")
             return redirect(url_for("admin.staff_list"))
@@ -738,7 +727,6 @@ def users_list():
 @login_required
 @role_required("admin")
 def user_detail(user_id):
-    # print(f"[DEBUG] hashid route {request.path}")
     user = db.session.get(User, user_id)
     if user is None:
         abort(404)
@@ -752,7 +740,6 @@ def user_detail(user_id):
 @login_required
 @role_required("admin")
 def user_deactivate(user_id):
-    # print(f"[DEBUG] hashid route {request.path}")
     user = db.session.get(User, user_id)
     if user is None:
         abort(404)

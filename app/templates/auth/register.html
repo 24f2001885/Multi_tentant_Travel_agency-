@@ -1,7 +1,6 @@
 {% extends "shared/base.html" %}
 {% block title %}{% if is_staff %}Apply as Trek Staff{% else %}Register{% endif %} — {{ current_org.name if current_org and current_org.name else 'TMA' }}{% endblock %}
 {% block content %}
-<!-- DEBUG: register.html mobile+consent fields rendered -->
 <div class="d-flex justify-content-center align-items-center py-5">
   <div class="card shadow-sm" style="width: 480px; max-width: 100%;">
     <div class="card-body p-4">

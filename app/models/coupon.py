@@ -59,5 +59,4 @@ class Coupon(TenantScopedMixin, db.Model):
         return value
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] coupon {self.code} type={self.discount_type} used={self.used_count}/{self.max_uses}")
         return f"<Coupon {self.code} type={self.discount_type} used={self.used_count}/{self.max_uses}>"

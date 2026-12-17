@@ -40,5 +40,4 @@ class TrekMedia(TenantScopedMixin, db.Model):
     uploader = db.relationship("User", foreign_keys=[uploaded_by], lazy=True)
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] trek_media trek={self.trek_id} order={self.sort_order}")
         return f"<TrekMedia trek={self.trek_id} sort={self.sort_order} url='{self.asset_url}'>"

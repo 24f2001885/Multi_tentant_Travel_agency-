@@ -61,6 +61,24 @@ jobs:
           ruff check app tests
           flake8 app migrations tests --count --select=E9,F63,F7,F82 --show-source --statistics
 
+      - name: "Hygiene Gate: Forbid AI Scaffolding & Debug Markers (P15)"
+        run: |
+          python -c "
+          import pathlib, re, sys
+          pat = re.compile(r'PROMPT FOR LLM IMPLEMENTATION|_seed_prompt|^\s*#(?:\s*#)*\s*print\(f?[\"\x27]\[DEBUG\]|<!--\s*DEBUG:', re.MULTILINE)
+          hits = []
+          for root in ('app', 'tests', 'migrations'):
+              for p in pathlib.Path(root).rglob('*'):
+                  if p.is_file() and p.suffix in {'.py', '.html', '.js', '.json'} and '__pycache__' not in p.parts:
+                      txt = p.read_text(encoding='utf-8', errors='ignore')
+                      if pat.search(txt):
+                          hits.append(str(p))
+          if hits:
+              print('Forbidden AI scaffolding or debug markers found in:', hits)
+              sys.exit(1)
+          print('Hygiene gate passed: 0 forbidden markers.')
+          "
+
       - name: "Required Gate: Cross-Tenant Data Isolation Suite (TDR §10)"
         env:
           TEST_DATABASE_URL: postgresql://tma:tma_dev_password@localhost:5432/tma_platform_test

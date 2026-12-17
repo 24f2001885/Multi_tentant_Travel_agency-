@@ -125,7 +125,6 @@ def requires_capability(key: str):
             if is_tenant_admin:
                 if key in PROTECTED_CAPABILITY_KEYS:
                     abort(403)
-                # print(f"[DEBUG] capability check user={current_user.id} key={key} snapshot={session.get('capability_keys')}")
                 return view(*args, **kwargs)
 
             if current_user.role == "staff":

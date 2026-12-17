@@ -141,7 +141,6 @@ def _receive_do_orm_execute(orm_execute_state):
     to every ORM query unless tenant_bypass() is active.
     """
     if _is_bypass_active():
-        # print(f"[DEBUG] scoping active org={getattr(g,'organization_id',None)} bypass=True")
         return
 
     current_org = _get_current_org_id()
@@ -161,7 +160,6 @@ def _receive_do_orm_execute(orm_execute_state):
             )
         return
 
-    # print(f"[DEBUG] scoping active org={current_org} bypass=False")
     orm_execute_state.statement = orm_execute_state.statement.options(
         with_loader_criteria(
             TenantScopedMixin,

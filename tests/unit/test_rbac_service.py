@@ -244,7 +244,6 @@ def test_delete_role_blocked_when_in_use(app, org_a):
         db.session.add(profile)
         db.session.commit()
 
-        # print(f"[DEBUG] rbac unit role={role.name}")
         with pytest.raises(RoleInUseError):
             rbac_service.delete_role(admin, org_a, role)
 

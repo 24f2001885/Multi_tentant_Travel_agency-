@@ -108,7 +108,6 @@ def test_concurrent_last_slot_booking_confirmation_race(app, org_a, make_user, m
         b1 = db.session.get(Booking, booking_id_1)
         b2 = db.session.get(Booking, booking_id_2)
 
-        # print(f"[DEBUG] pg race final_slots={refreshed_trek.available_slots}")
         assert refreshed_trek.available_slots == 0
 
         statuses = {b1.status, b2.status}

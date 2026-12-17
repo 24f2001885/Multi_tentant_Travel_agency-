@@ -86,8 +86,6 @@ class Organization(db.Model):
 
     def branding(self) -> Dict[str, Any]:
         """Returns the branding tokens and contact details for UI rendering."""
-        # print(f"[DEBUG] org {self.id} created_by={self.created_by_platform_admin_id}")
-        # print(f"[DEBUG] organization {self.id} name={self.name} status={self.status}")
         return {
             "id": self.id,
             "name": self.name,
@@ -107,7 +105,6 @@ class Organization(db.Model):
     @property
     def is_route_verified(self) -> bool:
         """True when razorpay_route_account_id is set."""
-        # print(f"[DEBUG] org {self.id} manual={self.manual_booking_enabled} route_ok={bool(self.razorpay_route_account_id)}")
         return bool(self.razorpay_route_account_id and self.razorpay_route_account_id.strip())
 
     def has_feature(self, feature_key: str) -> bool:

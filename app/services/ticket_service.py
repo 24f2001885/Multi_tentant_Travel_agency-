@@ -175,5 +175,4 @@ def purge_expired() -> int:
             Ticket.purge_after < datetime.now(timezone.utc)
         ).delete(synchronize_session=False)
         db.session.commit()
-        # print(f"[DEBUG] purge_expired deleted={deleted_count} (bypass)")
         return deleted_count

@@ -36,6 +36,7 @@ from app.platform.forms import (
     OnboardOrganizationForm,
     OrganizationPayoutForm,
     PlatformChangePasswordForm,
+    PlatformForcedPasswordChangeForm,
     PlatformLoginForm,
     PlatformProfileForm,
 )
@@ -52,19 +53,42 @@ from app.tenancy.scoping import tenant_bypass
 @limiter.limit("5 per minute")
 def login() -> Any:
     """Platform Admin login route with rate limiting."""
-    if current_platform_admin():
+    existing = current_platform_admin()
+    if existing:
+        if getattr(existing, "must_reset_password", False):
+            return redirect(url_for("platform.forced_password_change"))
         return redirect(url_for("platform.dashboard"))
 
     form = PlatformLoginForm()
     if form.validate_on_submit():
         admin = platform_login(form.email.data, form.password.data)
         if admin:
+            if getattr(admin, "must_reset_password", False):
+                flash("Please set a new password before continuing.", "warning")
+                return redirect(url_for("platform.forced_password_change"))
             flash(f"Welcome back, {admin.name}.", "success")
             return redirect(url_for("platform.dashboard"))
         flash("Invalid email or password.", "danger")
 
-    # print(f"[DEBUG] platform route {request.path} admin={session.get('platform_admin_id')}")
     return render_template("platform/login.html", form=form)
+
+
+@platform_bp.route("/forced-password-change", methods=["GET", "POST"])
+@platform_admin_required
+def forced_password_change() -> Any:
+    """Requires seeded Platform Admins to rotate their default password on first login."""
+    admin = current_platform_admin()
+    form = PlatformForcedPasswordChangeForm()
+    if form.validate_on_submit():
+        with tenant_bypass():
+            target = PlatformAdmin.query.get(admin.id)
+            target.set_password(form.new_password.data)
+            target.must_reset_password = False
+            db.session.commit()
+        flash("Password updated. Welcome to the Platform Console.", "success")
+        return redirect(url_for("platform.dashboard"))
+
+    return render_template("platform/forced_password_change.html", admin=admin, form=form)
 
 
 @platform_bp.route("/logout", methods=["POST"])
@@ -92,7 +116,6 @@ def dashboard() -> Any:
     business_metrics = monitoring_service.get_platform_business_metrics()
     infra_metrics = monitoring_service.get_platform_infra_metrics()
 
-    # print(f"[DEBUG] platform route {request.path} admin={session.get('platform_admin_id')}")
     return render_template(
         "platform/dashboard.html",
         admin=admin,
@@ -113,7 +136,6 @@ def organizations_list() -> Any:
     """List of all tenant organizations."""
     admin = current_platform_admin()
     orgs_data = tenancy_service.list_organizations_with_counts()
-    # print(f"[DEBUG] platform route {request.path} admin={session.get('platform_admin_id')}")
     return render_template("platform/organizations_list.html", admin=admin, orgs=orgs_data)
 
 
@@ -150,7 +172,6 @@ def organization_new() -> Any:
         except ValueError as err:
             flash(str(err), "danger")
 
-    # print(f"[DEBUG] platform route {request.path} admin={session.get('platform_admin_id')}")
     return render_template(
         "platform/onboard_organization.html",
         admin=admin,
@@ -178,7 +199,6 @@ def organization_detail(id: uuid.UUID) -> Any:
         gst_number=org.gst_number or "",
         theme=org.theme or "",
     )
-    # print(f"[DEBUG] platform route {request.path} admin={session.get('platform_admin_id')}")
     return render_template(
         "platform/organization_detail.html",
         admin=admin,
@@ -321,7 +341,6 @@ def organization_audit_logs(id: uuid.UUID) -> Any:
         per_page=20,
     )
 
-    # print(f"[DEBUG] platform route {request.path} admin={session.get('platform_admin_id')}")
     return render_template(
         "platform/audit_viewer.html",
         admin=admin,
@@ -360,7 +379,6 @@ def profile() -> Any:
                     flash("Password changed successfully.", "success")
                     return redirect(url_for("platform.profile"))
 
-    # print(f"[DEBUG] platform route {request.path} admin={session.get('platform_admin_id')}")
     return render_template(
         "platform/profile.html",
         admin=admin,

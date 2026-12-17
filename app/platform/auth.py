@@ -7,7 +7,7 @@ from functools import wraps
 from typing import Callable, Optional
 import uuid
 
-from flask import current_app, g, redirect, session, url_for
+from flask import g, redirect, request, session, url_for
 
 from app.models.platform_admin import PlatformAdmin
 from app.tenancy.scoping import tenant_bypass
@@ -22,7 +22,6 @@ def current_platform_admin() -> Optional[PlatformAdmin]:
         return g.current_platform_admin
 
     admin_id_str = session.get("platform_admin_id")
-    # print(f"[DEBUG] platform auth admin_id={admin_id_str}")
     if not admin_id_str:
         g.current_platform_admin = None
         return None
@@ -89,6 +88,11 @@ def platform_admin_required(fn: Callable) -> Callable:
         admin = current_platform_admin()
         if not admin:
             return redirect(url_for("platform.login"))
+        if getattr(admin, "must_reset_password", False) and request.endpoint not in (
+            "platform.forced_password_change",
+            "platform.logout",
+        ):
+            return redirect(url_for("platform.forced_password_change"))
         with tenant_bypass():
             return fn(*args, **kwargs)
 

@@ -78,5 +78,4 @@ class ItineraryElement(TenantScopedMixin, db.Model):
             self.points = []
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] itinerary_element day={self.itinerary_day_id} seq={self.sequence} type={self.element_type}")
         return f"<ItineraryElement day={self.itinerary_day_id} seq={self.sequence} type='{self.element_type}' title='{self.title}'>"

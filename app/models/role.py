@@ -64,5 +64,4 @@ class Role(TenantScopedMixin, db.Model):
     )
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] role {self.name} org={self.organization_id} caps={len(self.capabilities)}")
         return f"<Role {self.name} org={self.organization_id} starter={self.is_starter_template}>"

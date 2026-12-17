@@ -1,5 +1,4 @@
 {% macro status_badge(value, domain) %}
-<!-- DEBUG: status_badge domain={{ domain }} value={{ value }} -->
 {% set colors = {
   'trek': {'pending': ('#D97706','#FDF3E3'), 'approved': ('#0891B2','#E5F5F8'), 'open': ('#16A34A','#E7F6EC'), 'closed': ('#6B7280','#EEEFF1'), 'completed': ('#14161A','#EEEFF1')},
   'booking': {'pending': ('#D97706','#FDF3E3'), 'booked': ('#16A34A','#E7F6EC'), 'cancelled': ('#DC2626','#FBE9E9'), 'completed': ('#14161A','#EEEFF1')},

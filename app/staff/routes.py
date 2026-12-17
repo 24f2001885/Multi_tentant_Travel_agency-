@@ -66,7 +66,6 @@ def dashboard():
 @requires_capability("treks.manage_assigned")
 @staff_owns_trek
 def trek_manage(trek_id):
-    # print(f"[DEBUG] staff route {request.path} caps={session.get('capability_keys')}")
     trek = g.trek
     form = TrekSlotStatusForm(available_slots=trek.available_slots)
     legal_transitions = sorted(ALLOWED_TRANSITIONS.get("staff", {}).get(trek.status, set()))
@@ -244,7 +243,6 @@ def transition(trek_id):
 @requires_capability("participants.view")
 @staff_owns_trek
 def participants(trek_id):
-    # print(f"[DEBUG] staff route {request.path} caps={session.get('capability_keys')}")
     trek = g.trek
     all_bookings = history_service.get_booking_history(current_user)
     
@@ -282,7 +280,13 @@ def profile():
         flash("Profile updated.", "success")
         return redirect(url_for("staff.profile"))
 
-    return render_template("staff/profile.html", profile=staff_profile)
+    from app.services import rbac_service
+    permissions_summary = rbac_service.get_user_permissions_summary(current_user)
+    return render_template(
+        "staff/profile.html",
+        profile=staff_profile,
+        permissions_summary=permissions_summary,
+    )
 
 
 @staff_bp.route("/profile/picture", methods=["POST"])

@@ -45,7 +45,6 @@ class Domain(db.Model):
     @property
     def is_routable(self) -> bool:
         """Determines if requests to this domain can be routed to the tenant."""
-        # print(f"[DEBUG] domain {self.domain_name} type={self.domain_type} routable={self.is_routable}")
         if self.domain_type == "subdomain":
             return True
         return self.verified_at is not None

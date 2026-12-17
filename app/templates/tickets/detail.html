@@ -2,7 +2,6 @@
 {% from "shared/_badge_macros.html" import status_badge %}
 
 {% block content %}
-<!-- DEBUG: detail.html rendered ticket_id={{ ticket.id }} viewer_role={{ current_user.role }} -->
 
 <div class="{% if current_user.role == 'trekker' %}container py-4{% else %}w-100{% endif %}" style="max-width: 960px;">
     <div class="mb-3">

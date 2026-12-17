@@ -66,7 +66,6 @@ class PaymentWebhookResource(Resource):
                 logger.warning(f"Webhook could not derive organization_id for order_id: {order_id}")
                 return {"received": True}, 200
 
-        # print(f"[DEBUG] webhook order={order_id} derived_org={org_id}")
         with tenant_context(org_id):
             payment_service.confirm_payment(order_id, gateway_status, transaction_id)
 

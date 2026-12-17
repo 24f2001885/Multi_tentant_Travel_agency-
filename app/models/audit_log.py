@@ -53,7 +53,6 @@ class AuditLog(TenantScopedMixin, db.Model):
         )
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] {self.__class__.__name__} id={self.id} org={self.organization_id}")
         return (
             f"<AuditLog {self.id} actor_user_id={self.actor_user_id} "
             f"action='{self.action}' target={self.target_type}:{self.target_id} org={self.organization_id}>"

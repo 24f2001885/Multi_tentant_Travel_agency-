@@ -25,7 +25,6 @@ def call_requests_list():
         status_filter = None
 
     items = call_request_service.list_requests(status=status_filter)
-    # print(f"[DEBUG] call_requests list status={status_filter} count={len(items)}")
     return render_template(
         "admin/call_requests.html",
         items=items,

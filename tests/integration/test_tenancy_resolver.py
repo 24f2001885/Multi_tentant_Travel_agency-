@@ -14,7 +14,6 @@ def test_unknown_host_returns_404(app):
     """An unregistered or unmapped Host header returns 404 Not Found."""
     client = app.test_client()
     resp = client.get("/", headers={"Host": "unknown-ghost-host.localhost"})
-    # print(f"[DEBUG] resolver test host=unknown status={resp.status_code}")
     assert resp.status_code == 404
 
 

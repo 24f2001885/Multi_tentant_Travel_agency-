@@ -35,5 +35,4 @@ class CouponRedemption(TenantScopedMixin, db.Model):
     user = db.relationship("User")
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] redemption coupon={self.coupon_id} booking={self.booking_id} discount={self.discount_applied}")
         return f"<CouponRedemption {self.id} coupon={self.coupon_id} booking={self.booking_id} discount={self.discount_applied}>"

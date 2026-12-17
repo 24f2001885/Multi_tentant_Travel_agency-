@@ -166,7 +166,6 @@ def list_open_treks(
         query = query.filter(Trek.difficulty == difficulty.strip().lower())
     if location:
         query = query.filter(Trek.location.ilike(f"%{location.strip()}%"))
-    # print(f"[DEBUG] list_open_treks difficulty={difficulty} location={location}")
     return query.order_by(Trek.start_date.asc()).all()
 
 

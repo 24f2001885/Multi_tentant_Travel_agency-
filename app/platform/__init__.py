@@ -18,6 +18,5 @@ platform_root_bp = Blueprint(
     template_folder="../templates/platform",
 )
 
-# print(f"[DEBUG] platform blueprint registered: {platform_bp.name}")
 
 from app.platform import routes  # noqa: E402, F401

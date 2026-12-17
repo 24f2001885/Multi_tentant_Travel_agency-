@@ -19,7 +19,6 @@ def test_anonymous_public_views_render(client_a, org_a, make_trek):
 
     # 1. Landing page
     resp_landing = client_a.get("/")
-    # print(f"[DEBUG] public test path=/ status={resp_landing.status_code}")
     assert resp_landing.status_code == 200
     assert "Kashmir Great Lakes" in resp_landing.get_data(as_text=True)
 
