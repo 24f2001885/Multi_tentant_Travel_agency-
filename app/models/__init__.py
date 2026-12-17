@@ -34,6 +34,13 @@ from app.models.tenant_sender_identity import TenantSenderIdentity
 from app.models.message_template import MessageTemplate
 from app.models.policy import Policy, PolicyAcceptance
 from app.models.message_log import MessageLog, SavedTestRecipient
+from app.models.billing import (
+    ChannelPricing,
+    DailyUsageRollup,
+    TenantApiKey,
+    TenantBillingAccount,
+    UsageEvent,
+)
 
 __all__ = [
     "User",
@@ -74,6 +81,11 @@ __all__ = [
     "PolicyAcceptance",
     "MessageLog",
     "SavedTestRecipient",
+    "ChannelPricing",
+    "TenantBillingAccount",
+    "TenantApiKey",
+    "UsageEvent",
+    "DailyUsageRollup",
 ]
 
 

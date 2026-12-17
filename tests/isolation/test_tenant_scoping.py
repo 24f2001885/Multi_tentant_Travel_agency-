@@ -40,6 +40,12 @@ from app.models.ticket_message import TicketMessage
 from app.models.tenant_sender_identity import TenantSenderIdentity
 from app.models.policy import PolicyAcceptance
 from app.models.message_log import MessageLog, SavedTestRecipient
+from app.models.billing import (
+    DailyUsageRollup,
+    TenantApiKey,
+    TenantBillingAccount,
+    UsageEvent,
+)
 from app.services.id_codec import encode
 from app.tenancy.scoping import TenantScopedMixin, tenant_bypass, tenant_context
 from werkzeug.security import generate_password_hash
@@ -464,6 +470,46 @@ def _make_saved_test_recipient_row(org):
     return rec
 
 
+def _make_tenant_billing_account_row(org):
+    acct = TenantBillingAccount(organization_id=org.id, billing_mode="postpaid", monthly_quota_units=5000)
+    db.session.add(acct)
+    db.session.flush()
+    return acct
+
+
+def _make_tenant_api_key_row(org):
+    k = TenantApiKey(
+        organization_id=org.id,
+        name="Test Key",
+        key_prefix=f"tma_{uuid.uuid4().hex[:6]}",
+        key_hash=uuid.uuid4().hex + uuid.uuid4().hex,
+        scopes=["messages:send"],
+    )
+    db.session.add(k)
+    db.session.flush()
+    return k
+
+
+def _make_usage_event_row(org):
+    ev = UsageEvent(organization_id=org.id, channel="email", category="otp", originating_system="app", units=1)
+    db.session.add(ev)
+    db.session.flush()
+    return ev
+
+
+def _make_daily_usage_rollup_row(org):
+    r = DailyUsageRollup(
+        organization_id=org.id,
+        rollup_date=datetime.now(timezone.utc).date(),
+        channel="email",
+        originating_system="app",
+        total_units=1,
+    )
+    db.session.add(r)
+    db.session.flush()
+    return r
+
+
 MODEL_FACTORIES = {
     User: _make_user_row,
     Role: _make_role_row,
@@ -494,6 +540,10 @@ MODEL_FACTORIES = {
     PolicyAcceptance: _make_policy_acceptance_row,
     MessageLog: _make_message_log_row,
     SavedTestRecipient: _make_saved_test_recipient_row,
+    TenantBillingAccount: _make_tenant_billing_account_row,
+    TenantApiKey: _make_tenant_api_key_row,
+    UsageEvent: _make_usage_event_row,
+    DailyUsageRollup: _make_daily_usage_rollup_row,
 }
 
 

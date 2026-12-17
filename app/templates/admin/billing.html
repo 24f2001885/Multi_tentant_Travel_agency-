@@ -1,0 +1,115 @@
+{% extends "shared/base.html" %}
+{% block title %}Messaging Usage & API Keys — {{ current_org.name if current_org else 'Admin' }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+  <div class="row">
+    {% include "shared/sidebar_admin.html" %}
+    <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4 py-4">
+      <h2 class="mb-1">Messaging Usage, Quota &amp; API Keys</h2>
+      <p class="text-muted mb-4">Statement for <strong>{{ statement.period }}</strong> ({{ statement.account.billing_mode | upper }} mode).</p>
+
+      <div class="row g-3 mb-4">
+        <div class="col-md-3"><div class="card shadow-sm p-3"><div class="small text-muted">Monthly Units Used</div><div class="h4 mb-0">{{ statement.total_units }} / {{ statement.account.monthly_quota_units }}</div></div></div>
+        <div class="col-md-3"><div class="card shadow-sm p-3"><div class="small text-muted">Month-to-Date Cost</div><div class="h4 mb-0">₹{{ statement.total_cost }}</div></div></div>
+        <div class="col-md-3"><div class="card shadow-sm p-3"><div class="small text-muted">Prepaid Credit Balance</div><div class="h4 mb-0">₹{{ statement.account.credit_balance }}</div></div></div>
+        <div class="col-md-3"><div class="card shadow-sm p-3"><div class="small text-muted">Quota Threshold Alert</div><div class="fw-bold">{{ statement.account.alert_threshold_pct }}% {% if statement.account.alert_sent_at %}<span class="badge bg-warning text-dark">Triggered</span>{% endif %}</div></div></div>
+      </div>
+
+      <div class="row g-4 mb-4">
+        <div class="col-md-6">
+          <div class="card shadow-sm h-100">
+            <div class="card-header bg-white fw-bold">Usage by Originating System</div>
+            <div class="card-body">
+              <table class="table table-sm mb-0">
+                <thead><tr><th>System</th><th>Units</th><th>Cost</th></tr></thead>
+                <tbody>
+                  {% for sys_name, vals in statement.by_system.items() %}
+                  <tr><td><code>{{ sys_name }}</code></td><td>{{ vals.units }}</td><td>₹{{ vals.cost }}</td></tr>
+                  {% else %}
+                  <tr><td colspan="3" class="text-muted">No usage recorded yet.</td></tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="card shadow-sm h-100">
+            <div class="card-header bg-white fw-bold">Usage by Channel</div>
+            <div class="card-body">
+              <table class="table table-sm mb-0">
+                <thead><tr><th>Channel</th><th>Units</th><th>Cost</th></tr></thead>
+                <tbody>
+                  {% for ch_name, vals in statement.by_channel.items() %}
+                  <tr><td class="text-uppercase">{{ ch_name }}</td><td>{{ vals.units }}</td><td>₹{{ vals.cost }}</td></tr>
+                  {% else %}
+                  <tr><td colspan="3" class="text-muted">No channel usage recorded yet.</td></tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-bold">Create Tenant Messaging API Key</div>
+        <div class="card-body">
+          <form method="POST" action="{{ url_for('admin.create_api_key') }}" class="row g-3 align-items-end">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Key Name</label>
+              <input type="text" name="name" class="form-control" placeholder="ERP / CRM Integration" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Scopes</label>
+              <div class="d-flex gap-3">
+                <div class="form-check"><input class="form-check-input" type="checkbox" name="scopes" value="messages:send" checked id="scSend"><label class="form-check-label" for="scSend">messages:send</label></div>
+                <div class="form-check"><input class="form-check-input" type="checkbox" name="scopes" value="messages:read" checked id="scRead"><label class="form-check-label" for="scRead">messages:read</label></div>
+              </div>
+            </div>
+            <div class="col-md-2">
+              <label class="form-label small fw-semibold">Rate / min</label>
+              <input type="number" name="rate_limit_per_min" class="form-control" value="60" min="1">
+            </div>
+            <div class="col-md-2 d-grid">
+              <button type="submit" class="btn btn-primary">Generate Key</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="card shadow-sm">
+        <div class="card-header bg-white fw-bold">API Keys</div>
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light"><tr><th>Name</th><th>Prefix</th><th>Scopes</th><th>Rate Limit</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>
+              {% for k in api_keys %}
+              <tr>
+                <td class="fw-semibold">{{ k.name }}</td>
+                <td><code>{{ k.key_prefix }}...</code></td>
+                <td class="small">{{ k.scopes | join(', ') }}</td>
+                <td>{{ k.rate_limit_per_min }}/min</td>
+                <td><span class="badge bg-{{ 'success' if k.is_active else 'secondary' }}">{{ 'Active' if k.is_active else 'Revoked' }}</span></td>
+                <td>
+                  {% if k.is_active %}
+                  <form method="POST" action="{{ url_for('admin.revoke_api_key', id=k.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <button type="submit" class="btn btn-sm btn-outline-danger">Revoke</button>
+                  </form>
+                  {% endif %}
+                </td>
+              </tr>
+              {% else %}
+              <tr><td colspan="6" class="text-center py-4 text-muted">No API keys created yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+{% endblock %}

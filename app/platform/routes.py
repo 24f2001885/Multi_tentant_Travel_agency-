@@ -657,3 +657,79 @@ def platform_messages() -> Any:
         subtabs=message_log_service.SUBTAB_FILTERS,
     )
 
+
+@platform_bp.route("/billing", methods=["GET"])
+@platform_root_bp.route("/billing", methods=["GET"])
+@platform_admin_required
+def platform_billing() -> Any:
+    """Cross-tenant billing statements, channel pricing table, and quota governance."""
+    from app.models.billing import ChannelPricing
+    from app.services import billing_service
+
+    admin = current_platform_admin()
+    with tenant_bypass():
+        prices = ChannelPricing.query.filter_by(is_active=True).order_by(ChannelPricing.channel.asc()).all()
+        orgs = Organization.query.order_by(Organization.name.asc()).all()
+        statements = [{"org": o, "statement": billing_service.get_monthly_statement(o.id)} for o in orgs]
+    return render_template("platform/billing.html", admin=admin, prices=prices, statements=statements)
+
+
+@platform_bp.route("/billing/pricing", methods=["POST"])
+@platform_admin_required
+def platform_billing_pricing() -> Any:
+    from decimal import Decimal, InvalidOperation
+    from app.services import billing_service
+
+    admin = current_platform_admin()
+    channel = request.form.get("channel", "").strip()
+    category = request.form.get("category", "").strip() or None
+    unit_cost_str = request.form.get("unit_cost", "0").strip()
+    try:
+        cost = Decimal(unit_cost_str)
+        with tenant_bypass():
+            billing_service.set_channel_price(
+                channel=channel,
+                unit_cost=cost,
+                category=category,
+                admin_id=admin.id,
+            )
+            db.session.commit()
+        flash("Channel pricing updated.", "success")
+    except (ValueError, InvalidOperation) as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("platform.platform_billing"))
+
+
+@platform_bp.route("/billing/<uuid:org_id>/update", methods=["POST"])
+@platform_admin_required
+def platform_billing_account_update(org_id: uuid.UUID) -> Any:
+    from decimal import Decimal, InvalidOperation
+    from app.models.platform_access_log import PlatformAccessLog
+    from app.services import billing_service
+
+    admin = current_platform_admin()
+    with tenant_bypass():
+        org = Organization.query.get_or_404(org_id)
+        acct = billing_service.get_or_create_billing_account(org.id)
+        mode = request.form.get("billing_mode", "postpaid").strip()
+        if mode in ("plan", "prepaid", "postpaid"):
+            acct.billing_mode = mode
+        try:
+            acct.credit_balance = Decimal(request.form.get("credit_balance", "0").strip())
+            acct.monthly_quota_units = max(0, int(request.form.get("monthly_quota_units", "10000")))
+        except (ValueError, InvalidOperation):
+            flash("Invalid numeric value for credits or quota.", "danger")
+            return redirect(url_for("platform.platform_billing"))
+
+        db.session.add(
+            PlatformAccessLog(
+                platform_admin_id=admin.id,
+                organization_id=org.id,
+                action=f"billing.updated:{acct.billing_mode}:{acct.monthly_quota_units}"[:100],
+            )
+        )
+        db.session.commit()
+    flash(f"Updated billing settings for '{org.name}'.", "success")
+    return redirect(url_for("platform.platform_billing"))
+

@@ -36,9 +36,18 @@ class RequestTelemetry:
         self.status_5xx = 0
         self.cumulative_latency_ms = 0.0
         self.recent_requests = deque(maxlen=20)
+        self.per_route: Dict[str, Dict[str, Any]] = {}
 
-    def record(self, method: str, host: str, path: str, status_code: int, duration_ms: float):
-        """Records an HTTP request outcome."""
+    def record(
+        self,
+        method: str,
+        host: str,
+        path: str,
+        status_code: int,
+        duration_ms: float,
+        endpoint: str = "",
+    ):
+        """Records an HTTP request outcome and per-route latency/errors."""
         if path.startswith("/static/"):
             return
 
@@ -54,6 +63,29 @@ class RequestTelemetry:
                 self.status_5xx += 1
 
             self.cumulative_latency_ms += duration_ms
+
+            route_key = endpoint or path
+            bucket = self.per_route.setdefault(
+                route_key,
+                {
+                    "route": route_key,
+                    "sample_path": path,
+                    "count": 0,
+                    "errors_4xx": 0,
+                    "errors_5xx": 0,
+                    "total_latency_ms": 0.0,
+                    "max_latency_ms": 0.0,
+                },
+            )
+            bucket["count"] += 1
+            bucket["total_latency_ms"] += duration_ms
+            if duration_ms > bucket["max_latency_ms"]:
+                bucket["max_latency_ms"] = duration_ms
+            if 400 <= status_code < 500:
+                bucket["errors_4xx"] += 1
+            elif status_code >= 500:
+                bucket["errors_5xx"] += 1
+
             now_str = datetime.now(timezone.utc).strftime("%H:%M:%S")
             clean_host = (host or "").split(":")[0]
 
@@ -78,6 +110,24 @@ class RequestTelemetry:
             minutes, seconds = divmod(remainder, 60)
             uptime_str = f"{hours}h {minutes}m {seconds}s" if hours > 0 else f"{minutes}m {seconds}s"
 
+            route_rows = []
+            for r in self.per_route.values():
+                cnt = r["count"]
+                err_cnt = r["errors_4xx"] + r["errors_5xx"]
+                route_rows.append(
+                    {
+                        "route": r["route"],
+                        "sample_path": r["sample_path"],
+                        "count": cnt,
+                        "errors_4xx": r["errors_4xx"],
+                        "errors_5xx": r["errors_5xx"],
+                        "error_rate_pct": round((err_cnt / cnt) * 100, 1) if cnt else 0.0,
+                        "avg_latency_ms": round(r["total_latency_ms"] / cnt, 1) if cnt else 0.0,
+                        "max_latency_ms": round(r["max_latency_ms"], 1),
+                    }
+                )
+            route_rows.sort(key=lambda x: x["count"], reverse=True)
+
             return {
                 "total_requests": self.total_requests,
                 "status_2xx": self.status_2xx,
@@ -87,6 +137,7 @@ class RequestTelemetry:
                 "avg_latency_ms": avg_lat,
                 "uptime": uptime_str,
                 "recent_requests": list(self.recent_requests),
+                "per_route": route_rows[:30],
             }
 
 

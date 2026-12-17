@@ -47,10 +47,13 @@ from app.api.treks_resource import (  # noqa: E402
 )
 from app.api.serializers import HashidField, encode_id, decode_id  # noqa: E402
 from app.api.users_resource import UserListResource, UserResource  # noqa: E402
+from app.api.messages_api import MessageSendApiResource, MessageStatusApiResource  # noqa: E402
 
 api.add_resource(PaymentWebhookResource, "/payments/webhook")
 api.add_resource(RouteWebhookResource, "/payments/route-webhook")
 api.add_resource(WhatsAppWebhookResource, "/whatsapp/webhook")
+api.add_resource(MessageSendApiResource, "/v1/messages/send")
+api.add_resource(MessageStatusApiResource, "/v1/messages/<string:id>")
 
 
 api.add_resource(RegisterResource, "/auth/register")

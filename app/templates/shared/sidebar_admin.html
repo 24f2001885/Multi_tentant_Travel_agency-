@@ -175,6 +175,11 @@
                 </a>
             </li>
             <li>
+                <a href="{{ url_for('admin.billing_dashboard') }}" class="nav-link {% if 'billing' in request.endpoint %}active{% else %}text-white{% endif %}">
+                    Usage &amp; API Keys
+                </a>
+            </li>
+            <li>
                 <a href="{{ url_for('admin.policies_manage') }}" class="nav-link {% if 'policies' in request.endpoint %}active{% else %}text-white{% endif %}">
                     Policies &amp; Terms
                 </a>

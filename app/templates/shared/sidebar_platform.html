@@ -38,6 +38,12 @@
       </a>
     </li>
     <li class="nav-item mb-1">
+      <a href="{{ url_for('platform.platform_billing') }}" class="nav-link text-white {{ 'active' if 'platform_billing' in request.endpoint else '' }}" style="{{ 'background-color: var(--platform-accent, #7C3AED);' if 'platform_billing' in request.endpoint else '' }}">
+        <i class="bi bi-cash-coin me-2"></i>
+        Usage &amp; Pricing
+      </a>
+    </li>
+    <li class="nav-item mb-1">
       <a href="{{ url_for('platform.platform_policies') }}" class="nav-link text-white {{ 'active' if 'platform_policies' in request.endpoint else '' }}" style="{{ 'background-color: var(--platform-accent, #7C3AED);' if 'platform_policies' in request.endpoint else '' }}">
         <i class="bi bi-file-earmark-text me-2"></i>
         Default Policies
