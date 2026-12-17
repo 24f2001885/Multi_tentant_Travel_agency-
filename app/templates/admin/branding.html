@@ -1,0 +1,121 @@
+{% extends "shared/base.html" %}
+{% block title %}Branding & PDF Settings — {{ current_org.name if current_org else 'Admin' }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+  <div class="row">
+    {% include "shared/sidebar_admin.html" %}
+    <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4 py-4">
+      <h2 class="mb-1">Tenant Branding, Logos &amp; PDF Polish</h2>
+      <p class="text-muted mb-4">Upload sanitized SVG or EXIF-stripped raster assets and assign them per use-case (Navbar, Emails, Invoices, Itinerary PDFs + Watermarks).</p>
+
+      <div class="row g-4 mb-4">
+        <div class="col-lg-5">
+          <div class="card shadow-sm h-100">
+            <div class="card-header bg-white fw-bold">Upload Brand Asset</div>
+            <div class="card-body">
+              <form method="POST" action="{{ url_for('admin.branding_upload_asset') }}" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <div class="mb-3">
+                  <label class="form-label small fw-semibold">Asset Kind</label>
+                  <select name="kind" class="form-select">
+                    {% for k in kinds %}
+                      <option value="{{ k }}">{{ k | replace('_', ' ') | title }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div class="mb-3">
+                  <label class="form-label small fw-semibold">File (PNG, JPG, WEBP, SVG &le; 2 MB)</label>
+                  <input type="file" name="asset_file" class="form-control" required>
+                </div>
+                <button type="submit" class="btn btn-primary w-100">Upload &amp; Sanitize Asset</button>
+              </form>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-lg-7">
+          <div class="card shadow-sm h-100">
+            <div class="card-header bg-white fw-bold">Per-Use Asset Assignment &amp; Watermark Controls</div>
+            <div class="card-body">
+              <form method="POST" action="{{ url_for('admin.branding_settings') }}" class="row g-3">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                {% for field_name, field_label, cur_val in [
+                  ('navbar_asset_id', 'Navbar Logo', config.navbar_asset_id),
+                  ('email_asset_id', 'Emails Header', config.email_asset_id),
+                  ('invoice_asset_id', 'Invoice PDF Logo', config.invoice_asset_id),
+                  ('itinerary_asset_id', 'Itinerary PDF Logo', config.itinerary_asset_id),
+                  ('watermark_asset_id', 'Watermark Image', config.watermark_asset_id)
+                ] %}
+                <div class="col-md-6">
+                  <label class="form-label small fw-semibold">{{ field_label }}</label>
+                  <select name="{{ field_name }}" class="form-select form-select-sm">
+                    <option value="">-- Default / None --</option>
+                    {% for a in assets %}
+                      <option value="{{ a.id }}" {{ 'selected' if cur_val == a.id else '' }}>{{ a.kind }} — {{ a.filename }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+                {% endfor %}
+                <div class="col-md-6">
+                  <label class="form-label small fw-semibold">Watermark Position</label>
+                  <select name="watermark_position" class="form-select form-select-sm">
+                    {% for pos in ('centered', 'tiled', 'corner') %}
+                      <option value="{{ pos }}" {{ 'selected' if config.watermark_position == pos else '' }}>{{ pos | title }}</option>
+                    {% endfor %}
+                  </select>
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label small fw-semibold">Watermark Opacity (0.03 – 0.85)</label>
+                  <input type="number" step="0.01" min="0.03" max="0.85" name="watermark_opacity" value="{{ config.watermark_opacity }}" class="form-control form-control-sm">
+                </div>
+                <div class="col-md-6 d-flex align-items-center gap-3">
+                  <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="watermark_enabled" id="wmOn" {{ 'checked' if config.watermark_enabled else '' }}>
+                    <label class="form-check-label small" for="wmOn">Enable Itinerary Watermark</label>
+                  </div>
+                  <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="apply_watermark_to_invoices" id="wmInv" {{ 'checked' if config.apply_watermark_to_invoices else '' }}>
+                    <label class="form-check-label small" for="wmInv">Apply to Invoices</label>
+                  </div>
+                </div>
+                <div class="col-12 d-flex justify-content-end">
+                  <button type="submit" class="btn btn-primary">Save Branding Config</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card shadow-sm">
+        <div class="card-header bg-white fw-bold">Uploaded Assets &amp; Background PDF Jobs</div>
+        <div class="card-body">
+          <div class="small fw-semibold mb-2">Brand Assets ({{ assets | length }})</div>
+          <ul class="list-group list-group-flush mb-3">
+            {% for a in assets %}
+              <li class="list-group-item d-flex justify-content-between px-0 py-1 small">
+                <span><code>{{ a.kind }}</code> &mdash; {{ a.filename }} ({{ a.mime_type }})</span>
+                <span class="text-muted">{{ (a.byte_size / 1024) | round(1) }} KB</span>
+              </li>
+            {% else %}
+              <li class="list-group-item px-0 text-muted small">No brand assets uploaded yet.</li>
+            {% endfor %}
+          </ul>
+          <div class="small fw-semibold mb-2">Recent PDF Render Jobs ({{ jobs | length }})</div>
+          <ul class="list-group list-group-flush">
+            {% for j in jobs %}
+              <li class="list-group-item d-flex justify-content-between px-0 py-1 small">
+                <span><code>{{ j.job_type }}</code> #{{ j.entity_id }}</span>
+                <span class="badge bg-{{ 'success' if j.status == 'completed' else 'secondary' }}">{{ j.status }}</span>
+              </li>
+            {% else %}
+              <li class="list-group-item px-0 text-muted small">No background PDF render jobs queued yet.</li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+{% endblock %}

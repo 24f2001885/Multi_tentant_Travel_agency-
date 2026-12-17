@@ -290,14 +290,18 @@ def get_itinerary(trek: Trek) -> List[TrekItineraryDay]:
 
 def render_pdf(trek: Trek) -> bytes:
     """Renders branded PDF bytes for the trek itinerary."""
+    from app.services import branding_service
+
     days = get_itinerary(trek)
     org = Organization.query.get(trek.organization_id)
+    brand_ctx = branding_service.get_pdf_brand_context(trek.organization_id)
 
     html_content = render_template(
         "trekker/itinerary_pdf.html",
         trek=trek,
         itinerary=days,
         org=org,
+        **brand_ctx,
     )
 
     try:

@@ -76,6 +76,8 @@ def generate_invoice(booking) -> Optional[Invoice]:
 
     pdf_bytes = None
     try:
+        from app.services import branding_service
+        brand_ctx = branding_service.get_pdf_brand_context(locked_org.id)
         html_content = render_template(
             "email/gst_invoice_pdf.html",
             org=locked_org,
@@ -86,6 +88,7 @@ def generate_invoice(booking) -> Optional[Invoice]:
             gst=str(gst_amount),
             total=str(total),
             gst_rate=str(gst_rate),
+            **brand_ctx,
         )
         try:
             from weasyprint import HTML

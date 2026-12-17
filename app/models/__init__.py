@@ -47,6 +47,7 @@ from app.models.itinerary_template import (
     ItineraryTemplate,
     TemplatePurchase,
 )
+from app.models.brand_asset import BrandAsset, PdfRenderJob, TenantBrandConfig
 
 __all__ = [
     "User",
@@ -96,6 +97,9 @@ __all__ = [
     "ItineraryTemplate",
     "TemplatePurchase",
     "CustomTemplateRequest",
+    "BrandAsset",
+    "TenantBrandConfig",
+    "PdfRenderJob",
 ]
 
 

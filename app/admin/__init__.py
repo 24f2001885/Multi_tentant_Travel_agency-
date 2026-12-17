@@ -16,3 +16,4 @@ from app.admin import template_policy_routes  # noqa: E402,F401
 from app.admin import messages_routes  # noqa: E402,F401
 from app.admin import billing_routes  # noqa: E402,F401
 from app.admin import departures_templates_routes  # noqa: E402,F401
+from app.admin import branding_routes  # noqa: E402,F401

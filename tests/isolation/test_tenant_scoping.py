@@ -52,6 +52,7 @@ from app.models.itinerary_template import (
     ItineraryTemplate,
     TemplatePurchase,
 )
+from app.models.brand_asset import BrandAsset, PdfRenderJob, TenantBrandConfig
 from app.services.id_codec import encode
 from app.tenancy.scoping import TenantScopedMixin, tenant_bypass, tenant_context
 from werkzeug.security import generate_password_hash
@@ -568,6 +569,34 @@ def _make_custom_template_request_row(org):
     return req
 
 
+def _make_brand_asset_row(org):
+    ba = BrandAsset(
+        organization_id=org.id,
+        kind="primary_logo",
+        filename="logo.png",
+        storage_path="/tmp/logo.png",
+        mime_type="image/png",
+        byte_size=128,
+    )
+    db.session.add(ba)
+    db.session.flush()
+    return ba
+
+
+def _make_tenant_brand_config_row(org):
+    cfg = TenantBrandConfig(organization_id=org.id, watermark_enabled=True)
+    db.session.add(cfg)
+    db.session.flush()
+    return cfg
+
+
+def _make_pdf_render_job_row(org):
+    job = PdfRenderJob(organization_id=org.id, job_type="itinerary", entity_id="1", status="queued")
+    db.session.add(job)
+    db.session.flush()
+    return job
+
+
 MODEL_FACTORIES = {
     User: _make_user_row,
     Role: _make_role_row,
@@ -605,6 +634,9 @@ MODEL_FACTORIES = {
     TrekDeparture: _make_trek_departure_row,
     TemplatePurchase: _make_template_purchase_row,
     CustomTemplateRequest: _make_custom_template_request_row,
+    BrandAsset: _make_brand_asset_row,
+    TenantBrandConfig: _make_tenant_brand_config_row,
+    PdfRenderJob: _make_pdf_render_job_row,
 }
 
 
