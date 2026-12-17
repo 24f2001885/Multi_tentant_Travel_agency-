@@ -1,0 +1,75 @@
+{% if photo_strip and photo_strip|length > 0 %}
+<section class="tma-photo-strip-wrap my-4" aria-label="Featured expedition gallery">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h2 class="h5 mb-0">Expedition Moments</h2>
+    <button type="button"
+            class="btn btn-sm btn-outline-secondary"
+            id="tma-strip-toggle"
+            aria-pressed="false"
+            aria-controls="tma-photo-strip">
+      Pause gallery
+    </button>
+  </div>
+
+  <div class="tma-photo-strip position-relative overflow-hidden rounded border bg-light" id="tma-photo-strip" style="height: 220px;">
+    <div class="tma-strip-track d-flex align-items-center h-100 gap-3 px-2">
+      {% for item in photo_strip %}
+      <figure class="tma-strip-item m-0 position-relative flex-shrink-0 rounded overflow-hidden shadow-sm" style="width: 280px; height: 190px;">
+        <img src="{{ item.asset_url }}"
+             srcset="{{ item.asset_url }} 1x, {{ item.asset_url }} 2x"
+             alt="{{ item.caption }}"
+             loading="lazy"
+             decoding="async"
+             width="280"
+             height="190"
+             class="w-100 h-100"
+             style="object-fit: cover; transition: transform 0.3s ease;">
+        <figcaption class="position-absolute bottom-0 start-0 end-0 px-2 py-1 text-white small text-truncate" style="background: rgba(15, 23, 42, 0.72);">
+          {{ item.caption }}
+        </figcaption>
+      </figure>
+      {% endfor %}
+    </div>
+  </div>
+
+  <style>
+    @keyframes tmaStripScroll {
+      0% { transform: translateX(0); }
+      50% { transform: translateX(-25%); }
+      100% { transform: translateX(0); }
+    }
+    .tma-strip-track {
+      width: max-content;
+      animation: tmaStripScroll 28s linear infinite;
+    }
+    .tma-photo-strip:hover .tma-strip-track,
+    .tma-photo-strip:focus-within .tma-strip-track,
+    .tma-photo-strip.is-paused .tma-strip-track {
+      animation-play-state: paused;
+    }
+    .tma-strip-item:hover img {
+      transform: scale(1.04);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .tma-strip-track {
+        animation: none !important;
+      }
+      .tma-strip-item:hover img {
+        transform: none;
+      }
+    }
+  </style>
+  <script>
+    (function () {
+      var btn = document.getElementById('tma-strip-toggle');
+      var strip = document.getElementById('tma-photo-strip');
+      if (!btn || !strip) return;
+      btn.addEventListener('click', function () {
+        var paused = strip.classList.toggle('is-paused');
+        btn.setAttribute('aria-pressed', paused ? 'true' : 'false');
+        btn.textContent = paused ? 'Play gallery' : 'Pause gallery';
+      });
+    })();
+  </script>
+</section>
+{% endif %}

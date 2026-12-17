@@ -324,5 +324,10 @@
       </div>
     </div>
   </div>
+  {% if ad_slots is defined and (ad_slots.get('sidebar') or ad_slots.get('footer')) %}
+    {% with slots_list=(ad_slots.get('sidebar', []) + ad_slots.get('footer', [])) %}
+      {% include "shared/_ad_slot.html" %}
+    {% endwith %}
+  {% endif %}
 </div>
 {% endblock %}

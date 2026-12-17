@@ -1,0 +1,20 @@
+{% if slots_list and slots_list|length > 0 %}
+<aside class="tma-ad-slot-group my-3" aria-label="Promotions">
+  {% for slot in slots_list %}
+  <div class="card border shadow-sm mb-2">
+    <div class="card-body py-2 px-3 d-flex justify-content-between align-items-center gap-3">
+      <div>
+        <span class="badge bg-light text-dark border me-2">
+          {% if slot.source_type == 'sponsored_trek' %}Sponsored{% elif slot.source_type == 'house_promo' %}Featured{% else %}Ad{% endif %}
+        </span>
+        <strong>{{ slot.title }}</strong>
+        {% if slot.body %}<span class="text-muted small ms-2">{{ slot.body }}</span>{% endif %}
+      </div>
+      {% if slot.target_url %}
+      <a href="{{ slot.target_url }}" class="btn btn-sm btn-outline-primary flex-shrink-0">{{ slot.cta_label or 'Explore' }}</a>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</aside>
+{% endif %}
