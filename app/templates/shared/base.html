@@ -14,7 +14,6 @@
 {% set user_role = current_user.role if current_user and current_user.is_authenticated else 'guest' %}
 {% set is_admin_or_staff = current_user.is_authenticated and current_user.role in ['admin', 'staff'] and request.blueprint not in ['public', 'main', 'auth'] %}
 <body class="d-flex flex-column min-vh-100 {% if is_admin_or_staff %}tma-admin-shell{% endif %}">
-<!-- DEBUG: base.html footer+cookie includes active -->
 
 <div class="tma-app-container tma-role-{{ user_role }} flex-grow-1 d-flex {% if is_admin_or_staff %}flex-column flex-md-row{% else %}flex-column{% endif %}">
   {% block navbar %}

@@ -12,6 +12,5 @@ public_bp = Blueprint(
     template_folder="../templates/trekker",
 )
 
-# print(f"[DEBUG] public blueprint registered: {public_bp.name}")
 
 from app.public import routes  # noqa: E402, F401

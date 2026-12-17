@@ -135,7 +135,5 @@ class Booking(TenantScopedMixin, db.Model):
         return self.payments[-1] if self.payments else None
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] booking {self.id} slots={self.slot_count} channel={self.booking_channel} reason={self.cancellation_reason}")
-        # print(f"[DEBUG] booking {self.id} org={self.organization_id} status={self.status}")
         return f"<Booking {self.id} user_id={self.user_id} trek_id={self.trek_id} slots={self.slot_count} status={self.status}>"
 

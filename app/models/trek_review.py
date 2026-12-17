@@ -52,5 +52,4 @@ class TrekReview(TenantScopedMixin, db.Model):
     user = db.relationship("User", lazy=True)
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] review trek={self.trek_id} booking={self.booking_id} rating={self.rating}")
         return f"<TrekReview trek={self.trek_id} user={self.user_id} rating={self.rating}>"

@@ -77,7 +77,6 @@ class User(TenantScopedMixin, db.Model, UserMixin):
     @property
     def needs_account_completion(self) -> bool:
         """Determines if a user must complete mobile or terms registration before accessing the application."""
-        # print(f"[DEBUG] user {self.id} org={self.organization_id} needs_completion={self.needs_account_completion}")
         return self.terms_accepted_at is None or self.mobile_number == LEGACY_MOBILE_SENTINEL
 
     def set_password(self, raw_password: str) -> None:

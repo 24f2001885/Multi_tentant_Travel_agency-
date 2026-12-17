@@ -22,7 +22,6 @@ def test_valid_call_request_creation(app, org_a):
             message="Looking for family trek details",
         )
         db.session.commit()
-        # print(f"[DEBUG] call_request test id={req.id}")
 
         assert req.id is not None
         assert req.name == "John Doe"

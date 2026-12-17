@@ -466,7 +466,6 @@ def test_cross_tenant_orm_isolation(app, org_a, org_b):
     """
     with app.app_context():
         for model_cls, factory in MODEL_FACTORIES.items():
-            # print(f"[DEBUG] isolation checking model={model_cls.__name__}")
 
             # 1. Create under Tenant A
             with tenant_context(org_a.id):

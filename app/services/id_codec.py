@@ -22,7 +22,6 @@ def encode(int_id: int) -> str:
         raise ValueError("encode only accepts non-negative integers")
     hasher = _get_hashids()
     token = hasher.encode(int_id)
-    # print(f"[DEBUG] id_codec {int_id} -> {token}")
     return token
 
 

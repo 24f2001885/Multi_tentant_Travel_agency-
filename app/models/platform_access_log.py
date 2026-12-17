@@ -58,5 +58,4 @@ class PlatformAccessLog(db.Model):
         return entry
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] platform_access {self.platform_admin_id} -> org {self.organization_id} {self.action}")
         return f"<PlatformAccessLog admin={self.platform_admin_id} org={self.organization_id} action={self.action}>"

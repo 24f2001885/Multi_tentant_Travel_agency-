@@ -10,7 +10,6 @@ def encode_id(int_id, kind=None):
     """Encodes an integer ID to an opaque hashid token."""
     if int_id is None:
         return None
-    # print(f"[DEBUG] api id encode kind={kind} value={int_id}")
     return id_codec.encode(int_id)
 
 
@@ -39,7 +38,6 @@ class HashidField(fields.Field):
     def _serialize(self, value, attr, obj, **kwargs):
         if value is None:
             return None
-        # print(f"[DEBUG] api id encode kind={attr} value={value}")
         return id_codec.encode(value)
 
     def _deserialize(self, value, attr, data, **kwargs):

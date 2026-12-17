@@ -194,7 +194,6 @@ def register_user(
         db.session.rollback()
         raise
 
-    # print(f"[DEBUG] register_user org={getattr(g,'organization_id',None)} e164={e164}")
     return user
 
 

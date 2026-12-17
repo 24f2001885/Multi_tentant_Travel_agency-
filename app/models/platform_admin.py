@@ -25,6 +25,7 @@ class PlatformAdmin(db.Model):
     email = db.Column(db.String(255), nullable=False, unique=True)
     password_hash = db.Column(db.String(255), nullable=False)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
+    must_reset_password = db.Column(db.Boolean, nullable=False, default=False, server_default=sa.false())
     created_at = db.Column(
         db.DateTime(timezone=True),
         nullable=False,
@@ -57,5 +58,4 @@ class PlatformAdmin(db.Model):
         return self.name[:2].upper()
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] platform_admin {self.id} active={self.is_active}")
         return f"<PlatformAdmin {self.email} [active={self.is_active}]>"

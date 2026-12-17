@@ -53,6 +53,190 @@ CAPABILITY_CATALOG: List[tuple[str, str, bool]] = [
     ("org.delete", "Initiate tenant deletion and full organization data purge", True),
 ]
 
+CAPABILITY_GROUP_ORDER: List[str] = [
+    "Treks",
+    "Bookings",
+    "Money",
+    "Support",
+    "Messaging",
+    "Settings",
+    "Staff",
+]
+
+CAPABILITY_METADATA: Dict[str, Dict[str, str]] = {
+    "treks.manage_assigned": {
+        "label": "Manage assigned treks",
+        "group": "Treks",
+        "description": "Manage assigned treks, batches, and slot availability.",
+    },
+    "treks.create": {
+        "label": "Create new treks",
+        "group": "Treks",
+        "description": "Originate new treks that land in pending status for Admin approval.",
+    },
+    "treks.edit_content": {
+        "label": "Edit trek itineraries & media",
+        "group": "Treks",
+        "description": "Edit itinerary days, display layouts, and photo galleries on created or assigned treks.",
+    },
+    "participants.view": {
+        "label": "View participant rosters",
+        "group": "Bookings",
+        "description": "View trekker rosters, participant details, and emergency contacts.",
+    },
+    "bookings.manual_create": {
+        "label": "Create manual/offline bookings",
+        "group": "Bookings",
+        "description": "Create offline or manual bookings for customers awaiting Tenant Admin sign-off.",
+    },
+    "bookings.force_cancel": {
+        "label": "Force-cancel bookings",
+        "group": "Bookings",
+        "description": "Force-cancel bookings on assigned treks with an apology notice and full refund.",
+    },
+    "payments.view_assigned": {
+        "label": "View assigned trek payments",
+        "group": "Money",
+        "description": "View payment and transaction statuses for assigned treks.",
+    },
+    "reports.view": {
+        "label": "View reports & analytics",
+        "group": "Money",
+        "description": "View trek completion reports, financial summaries, and charts.",
+    },
+    "tickets.view": {
+        "label": "View support tickets",
+        "group": "Support",
+        "description": "View incoming customer problem tickets on assigned treks.",
+    },
+    "tickets.respond": {
+        "label": "Reply to support tickets",
+        "group": "Support",
+        "description": "Post replies into multi-turn support ticket threads.",
+    },
+    "campaigns.compose": {
+        "label": "Compose & send campaigns",
+        "group": "Messaging",
+        "description": "Draft, test-send, and launch consent-filtered communication campaigns.",
+    },
+    "settings.org.edit": {
+        "label": "Edit organization settings",
+        "group": "Settings",
+        "description": "Edit organization branding, domain settings, and legal text (Tenant Admin only).",
+    },
+    "payments.payout.configure": {
+        "label": "Configure payout & Razorpay Route",
+        "group": "Money",
+        "description": "Configure payout accounts and split-settlement linkage (Tenant Admin only).",
+    },
+    "manual_booking.toggle": {
+        "label": "Toggle manual booking intake",
+        "group": "Bookings",
+        "description": "Enable or disable manual/offline booking for the organization (Tenant Admin only).",
+    },
+    "manual_booking.sign_off": {
+        "label": "Sign off manual bookings",
+        "group": "Bookings",
+        "description": "Approve and confirm pending manual/offline bookings (Tenant Admin only).",
+    },
+    "roles.manage": {
+        "label": "Manage staff roles & permissions",
+        "group": "Staff",
+        "description": "Create, edit, delete, and assign staff roles (Tenant Admin only).",
+    },
+    "org.delete": {
+        "label": "Delete organization",
+        "group": "Settings",
+        "description": "Deactivate or permanently purge the organization (Tenant Admin only).",
+    },
+}
+
+
+def describe_capability(key: str, fallback_desc: str = "") -> Dict[str, str]:
+    """Returns human-readable metadata (key, label, group, description) for a capability key."""
+    meta = CAPABILITY_METADATA.get(key)
+    if meta:
+        return {
+            "key": key,
+            "label": meta["label"],
+            "group": meta["group"],
+            "description": meta["description"],
+        }
+    pretty = key.replace(".", " ").replace("_", " ").title()
+    return {
+        "key": key,
+        "label": pretty,
+        "group": "General",
+        "description": fallback_desc or f"Access to {pretty}.",
+    }
+
+
+def get_grouped_capabilities(include_protected: bool = False) -> List[tuple[str, List[Dict[str, Any]]]]:
+    """Returns capabilities grouped by functional area for UI rendering."""
+    groups: Dict[str, List[Dict[str, Any]]] = {}
+    for key, desc, is_prot in CAPABILITY_CATALOG:
+        if not include_protected and is_prot:
+            continue
+        info = describe_capability(key, desc)
+        info["is_protected"] = is_prot
+        groups.setdefault(info["group"], []).append(info)
+
+    ordered: List[tuple[str, List[Dict[str, Any]]]] = []
+    for g_name in CAPABILITY_GROUP_ORDER:
+        if g_name in groups:
+            ordered.append((g_name, groups.pop(g_name)))
+    for g_name in sorted(groups.keys()):
+        ordered.append((g_name, groups[g_name]))
+    return ordered
+
+
+def get_role_summary(role: Role) -> Dict[str, Any]:
+    """Builds a plain-English summary of what a Role can and cannot do."""
+    granted_keys = {c.key for c in (role.capabilities or [])}
+    grouped: List[tuple[str, List[Dict[str, str]]]] = []
+    for group_name, items in get_grouped_capabilities(include_protected=False):
+        matched = [item for item in items if item["key"] in granted_keys]
+        if matched:
+            grouped.append((group_name, matched))
+
+    restricted = [
+        describe_capability(k)
+        for k in sorted(PROTECTED_CAPABILITY_KEYS)
+    ]
+    return {
+        "grouped_permissions": grouped,
+        "total_granted": len(granted_keys),
+        "protected_boundaries": restricted,
+    }
+
+
+def get_user_permissions_summary(user: Any) -> Dict[str, Any]:
+    """Returns plain-English grouped capabilities for a Staff user's profile."""
+    if not user:
+        return {"role_name": None, "grouped_permissions": [], "total_granted": 0}
+
+    role = None
+    if getattr(user, "staff_profile", None):
+        role = user.staff_profile.role
+
+    if role is not None:
+        summary = get_role_summary(role)
+        summary["role_name"] = role.name
+        return summary
+
+    # Fallback if temporary test capabilities or session snapshot are set
+    keys = set(getattr(user, "_temp_capabilities", None) or [])
+    grouped: List[tuple[str, List[Dict[str, str]]]] = []
+    for group_name, items in get_grouped_capabilities(include_protected=False):
+        matched = [item for item in items if item["key"] in keys]
+        if matched:
+            grouped.append((group_name, matched))
+    return {
+        "role_name": None,
+        "grouped_permissions": grouped,
+        "total_granted": len(keys),
+    }
+
 
 class ProtectedCapabilityError(Exception):
     """Raised when attempting to assign or manipulate a protected capability on a role."""
@@ -77,17 +261,22 @@ def seed_catalog() -> int:
     count = 0
     with tenant_bypass():
         for key, description, is_protected in CAPABILITY_CATALOG:
+            meta = describe_capability(key, description)
             cap = Capability.query.filter_by(key=key).first()
             if not cap:
                 cap = Capability(
                     key=key,
-                    description=description,
+                    label=meta["label"],
+                    group=meta["group"],
+                    description=meta["description"],
                     is_protected=is_protected,
                 )
                 db.session.add(cap)
                 count += 1
             else:
-                cap.description = description
+                cap.label = meta["label"]
+                cap.group = meta["group"]
+                cap.description = meta["description"]
                 cap.is_protected = is_protected
         db.session.commit()
     return count
@@ -209,7 +398,6 @@ def create_role(
         log_grant.organization_id = org.id
         db.session.add(log_grant)
 
-    # print(f"[DEBUG] rbac role={role.name} keys={sorted(capability_keys)}")
     return role
 
 
@@ -298,7 +486,6 @@ def update_role(
         revoke_log.organization_id = org.id
         db.session.add(revoke_log)
 
-    # print(f"[DEBUG] rbac role={role.name} keys={sorted(capability_keys)}")
     return role
 
 

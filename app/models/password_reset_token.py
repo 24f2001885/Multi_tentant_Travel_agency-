@@ -34,5 +34,4 @@ class PasswordResetToken(TenantScopedMixin, db.Model):
         return self.used_at is None and expires > now
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] {self.__class__.__name__} id={self.id} org={self.organization_id}")
         return f"<PasswordResetToken {self.id} user_id={self.user_id} org={self.organization_id}>"

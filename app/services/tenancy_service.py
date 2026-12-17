@@ -130,7 +130,6 @@ def create_organization(
             rbac_service.seed_starter_roles(org)
 
             db.session.commit()
-            # print(f"[DEBUG] tenancy_service org={org.id} action=create_organization")
             return org, admin_user, temp_password
         except Exception:
             db.session.rollback()
@@ -142,7 +141,6 @@ def suspend_organization(org: Organization, platform_admin: PlatformAdmin) -> Or
     with tenant_bypass():
         org.status = "suspended"
         db.session.commit()
-        # print(f"[DEBUG] tenancy_service org={org.id} action=suspend_organization")
         return org
 
 
@@ -151,7 +149,6 @@ def reactivate_organization(org: Organization, platform_admin: PlatformAdmin) ->
     with tenant_bypass():
         org.status = "active"
         db.session.commit()
-        # print(f"[DEBUG] tenancy_service org={org.id} action=reactivate_organization")
         return org
 
 
@@ -175,7 +172,6 @@ def add_custom_domain(org: Organization, domain_name: str) -> Domain:
         )
         db.session.add(domain)
         db.session.commit()
-        # print(f"[DEBUG] tenancy_service org={org.id} action=add_custom_domain domain={norm}")
         return domain
 
 
@@ -184,7 +180,6 @@ def mark_domain_verified(domain: Domain, platform_admin: PlatformAdmin) -> Domai
     with tenant_bypass():
         domain.verified_at = datetime.now(timezone.utc)
         db.session.commit()
-        # print(f"[DEBUG] tenancy_service org={domain.organization_id} action=mark_domain_verified domain={domain.domain_name}")
         return domain
 
 
@@ -235,7 +230,6 @@ def read_tenant_audit_log(
             )
 
             db.session.commit()
-            # print(f"[DEBUG] tenancy_service org={org.id} action=read_tenant_audit_log")
             return pagination
         except Exception:
             db.session.rollback()

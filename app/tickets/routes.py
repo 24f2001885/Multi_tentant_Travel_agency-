@@ -46,7 +46,6 @@ def raise_ticket():
 @tickets_bp.route('', methods=['GET'])
 @login_required
 def list_tickets():
-    # print(f"[DEBUG] tickets cap check role={current_user.role} caps={session.get('capability_keys')}")
     if current_user.role == 'staff':
         caps = session.get("capability_keys") or []
         if 'tickets.view' not in caps:

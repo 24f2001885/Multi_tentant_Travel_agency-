@@ -36,7 +36,6 @@
 
 <!-- Sidebar / Offcanvas -->
 <div class="offcanvas-md offcanvas-start bg-dark text-white shadow" tabindex="-1" id="staffSidebar" style="width: 260px;">
-    <!-- DEBUG: sidebar_staff.html caps={{ session.get('capability_keys') }} -->
 
     <!-- Offcanvas Header for Mobile -->
     <div class="offcanvas-header d-md-none border-bottom border-secondary d-flex justify-content-between align-items-center">
@@ -96,7 +95,6 @@
                 </a>
             </li>
             {% endif %}
-            <!-- DEBUG: sidebar_staff.html campaigns={{ has_capability('campaigns.compose') }} -->
             {% if has_capability('campaigns.compose') and (not current_org or current_org.has_feature('campaigns')) %}
             <li>
                 <a href="{{ url_for('admin.campaigns_list') }}" class="nav-link {% if 'campaigns' in request.endpoint %}active bg-success{% else %}text-white{% endif %}">

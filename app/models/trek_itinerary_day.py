@@ -75,5 +75,4 @@ class TrekItineraryDay(TenantScopedMixin, db.Model):
             self.important_points = []
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] itinerary_day trek={self.trek_id} day={self.day_number}")
         return f"<TrekItineraryDay trek={self.trek_id} day={self.day_number} title='{self.title}'>"

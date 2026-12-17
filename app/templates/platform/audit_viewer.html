@@ -3,7 +3,6 @@
 {% block title %}Audit Logs: {{ org.name }} — Platform Console{% endblock %}
 
 {% block content %}
-<!-- DEBUG: audit_viewer.html org={{ org.id }} page={{ page }} -->
 <div class="mb-4">
   <a href="{{ url_for('platform.organization_detail', id=org.id) }}" class="text-decoration-none text-muted small">
     <i class="bi bi-arrow-left me-1"></i> Back to {{ org.name }}

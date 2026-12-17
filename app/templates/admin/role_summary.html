@@ -1,0 +1,96 @@
+{% extends "shared/base.html" %}
+
+{% block title %}What Can {{ role.name }} Do? — {{ current_org.name or 'TMA' }}{% endblock %}
+{% block shell %}{% include "shared/sidebar_admin.html" %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+  <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-4">
+    <div>
+      <a href="{{ url_for('admin.roles_list') }}" class="text-decoration-none text-muted small">
+        <i class="bi bi-arrow-left me-1"></i> Back to Roles
+      </a>
+      <h2 class="fw-bold mt-2 mb-1">What can &ldquo;{{ role.name }}&rdquo; do?</h2>
+      <p class="text-muted mb-0">Plain-English summary of granted capabilities and protected administrative boundaries.</p>
+    </div>
+    <div class="d-flex gap-2">
+      <a href="{{ url_for('admin.role_edit', id=role.id) }}" class="btn btn-outline-primary">
+        <i class="bi bi-pencil me-1"></i> Edit Role
+      </a>
+    </div>
+  </div>
+
+  <div class="row g-4">
+    <div class="col-lg-8">
+      <div class="card shadow-sm border-0 mb-4">
+        <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+          <h5 class="fw-bold mb-0"><i class="bi bi-check2-circle text-success me-2"></i>Allowed Actions</h5>
+          <span class="badge bg-primary-subtle text-primary">{{ summary.total_granted }} granted</span>
+        </div>
+        <div class="card-body">
+          {% if summary.grouped_permissions %}
+            {% for group_name, items in summary.grouped_permissions %}
+              <div class="mb-4">
+                <h6 class="text-uppercase small fw-bold text-primary border-bottom pb-2 mb-2">{{ group_name }}</h6>
+                <ul class="list-unstyled mb-0">
+                  {% for item in items %}
+                    <li class="py-2 d-flex align-items-start gap-2">
+                      <i class="bi bi-check-circle-fill text-success mt-1"></i>
+                      <div>
+                        <strong class="text-dark" data-bs-toggle="tooltip" title="Key: {{ item.key }}">{{ item.label }}</strong>
+                        <div class="text-muted small">{{ item.description }}</div>
+                      </div>
+                    </li>
+                  {% endfor %}
+                </ul>
+              </div>
+            {% endfor %}
+          {% else %}
+            <p class="text-muted mb-0">This role currently has no assigned capabilities.</p>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="card shadow-sm border-0">
+        <div class="card-header bg-white py-3">
+          <h5 class="fw-bold mb-0"><i class="bi bi-shield-lock text-danger me-2"></i>Restricted Actions (Tenant Admin Only)</h5>
+        </div>
+        <div class="card-body">
+          <ul class="list-unstyled mb-0">
+            {% for item in summary.protected_boundaries %}
+              <li class="py-1 d-flex align-items-start gap-2 text-muted small">
+                <i class="bi bi-x-circle text-danger mt-1"></i>
+                <div>
+                  <strong class="text-dark">{{ item.label }}:</strong> {{ item.description }}
+                </div>
+              </li>
+            {% endfor %}
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="card shadow-sm border-0">
+        <div class="card-header bg-white py-3">
+          <h5 class="fw-bold mb-0">Assigned Staff ({{ assigned_staff|length }})</h5>
+        </div>
+        <div class="card-body">
+          {% if assigned_staff %}
+            <ul class="list-group list-group-flush">
+              {% for sp in assigned_staff %}
+                <li class="list-group-item px-0 d-flex justify-content-between align-items-center">
+                  <span>{{ sp.user.name if sp.user else 'Staff #' ~ sp.id }}</span>
+                  <span class="badge bg-light text-dark border text-capitalize">{{ sp.approval_status }}</span>
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="text-muted small mb-0">No staff members are currently assigned to this role.</p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

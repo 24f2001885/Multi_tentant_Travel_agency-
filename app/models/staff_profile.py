@@ -50,6 +50,4 @@ class StaffProfile(TenantScopedMixin, db.Model):
     )
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] staff_profile {self.id} role_id={self.role_id}")
-        # print(f"[DEBUG] {self.__class__.__name__} id={self.id} org={self.organization_id}")
         return f"<StaffProfile {self.id} user_id={self.user_id} approval_status={self.approval_status}>"

@@ -11,7 +11,6 @@ from app.tenancy.scoping import (
     tenant_context,
 )
 
-# print("[DEBUG] app.tenancy loaded")
 
 __all__ = [
     "init_tenancy",

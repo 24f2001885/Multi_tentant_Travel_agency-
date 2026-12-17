@@ -299,7 +299,6 @@
             </div>
 
             <!-- Booking Action -->
-            <!-- DEBUG: trek_detail.html anonymous={{ not current_user.is_authenticated }} -->
             {% if trek.status == 'open' and trek.available_slots > 0 %}
               {% if current_user.is_authenticated %}
                 {% if current_user.role == 'trekker' %}

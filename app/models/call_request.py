@@ -45,5 +45,4 @@ class CallRequest(TenantScopedMixin, db.Model):
     handler = db.relationship("User", foreign_keys=[handled_by], backref="handled_call_requests")
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] call_request {self.id} status={self.status}")
         return f"<CallRequest {self.name} [{self.status}]>"

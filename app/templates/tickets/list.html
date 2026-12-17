@@ -2,7 +2,6 @@
 {% from "shared/_badge_macros.html" import status_badge %}
 
 {% block content %}
-<!-- DEBUG: list.html rendered role={{ current_user.role }} count={{ tickets|length }} -->
 
 <div class="{% if current_user.role == 'trekker' %}container py-4{% else %}w-100{% endif %}">
     <!-- Header -->

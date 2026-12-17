@@ -29,7 +29,6 @@ from app.services.rbac_service import (
 @protected_capability_required
 def roles_list() -> Any:
     """Lists all roles defined within the active tenant."""
-    # print(f"[DEBUG] roles route {request.path} user={current_user.id}")
     roles = Role.query.filter_by(organization_id=g.organization_id).order_by(Role.created_at.asc()).all()
 
     roles_data = []
@@ -50,8 +49,8 @@ def roles_list() -> Any:
 @protected_capability_required
 def role_new() -> Any:
     """Creates a new custom role with selected non-protected capabilities."""
-    # print(f"[DEBUG] roles route {request.path} user={current_user.id}")
     catalog = [item for item in rbac_service.CAPABILITY_CATALOG if not item[2]]
+    grouped_catalog = rbac_service.get_grouped_capabilities(include_protected=False)
 
     if request.method == "POST":
         name = request.form.get("name", "").strip()
@@ -70,13 +69,34 @@ def role_new() -> Any:
         except ProtectedCapabilityError as err:
             db.session.rollback()
             flash(str(err), "danger")
-            return render_template("admin/role_form.html", role=None, catalog=catalog, selected_keys=capability_keys, name=name), 422
+            return render_template(
+                "admin/role_form.html",
+                role=None,
+                catalog=catalog,
+                grouped_catalog=grouped_catalog,
+                selected_keys=capability_keys,
+                name=name,
+            ), 422
         except (ValueError, UnknownCapabilityError) as err:
             db.session.rollback()
             flash(str(err), "danger")
-            return render_template("admin/role_form.html", role=None, catalog=catalog, selected_keys=capability_keys, name=name), 400
+            return render_template(
+                "admin/role_form.html",
+                role=None,
+                catalog=catalog,
+                grouped_catalog=grouped_catalog,
+                selected_keys=capability_keys,
+                name=name,
+            ), 400
 
-    return render_template("admin/role_form.html", role=None, catalog=catalog, selected_keys=[], name="")
+    return render_template(
+        "admin/role_form.html",
+        role=None,
+        catalog=catalog,
+        grouped_catalog=grouped_catalog,
+        selected_keys=[],
+        name="",
+    )
 
 
 @admin_bp.route("/roles/<uuid:id>/edit", methods=["GET", "POST"])
@@ -85,9 +105,9 @@ def role_new() -> Any:
 @protected_capability_required
 def role_edit(id: uuid.UUID) -> Any:
     """Edits an existing role's name and capabilities."""
-    # print(f"[DEBUG] roles route {request.path} user={current_user.id}")
     role = Role.query.filter_by(id=id, organization_id=g.organization_id).first_or_404()
     catalog = [item for item in rbac_service.CAPABILITY_CATALOG if not item[2]]
+    grouped_catalog = rbac_service.get_grouped_capabilities(include_protected=False)
     current_keys = [c.key for c in role.capabilities]
 
     if request.method == "POST":
@@ -108,13 +128,51 @@ def role_edit(id: uuid.UUID) -> Any:
         except ProtectedCapabilityError as err:
             db.session.rollback()
             flash(str(err), "danger")
-            return render_template("admin/role_form.html", role=role, catalog=catalog, selected_keys=capability_keys, name=name), 422
+            return render_template(
+                "admin/role_form.html",
+                role=role,
+                catalog=catalog,
+                grouped_catalog=grouped_catalog,
+                selected_keys=capability_keys,
+                name=name,
+            ), 422
         except (ValueError, UnknownCapabilityError) as err:
             db.session.rollback()
             flash(str(err), "danger")
-            return render_template("admin/role_form.html", role=role, catalog=catalog, selected_keys=capability_keys, name=name), 400
+            return render_template(
+                "admin/role_form.html",
+                role=role,
+                catalog=catalog,
+                grouped_catalog=grouped_catalog,
+                selected_keys=capability_keys,
+                name=name,
+            ), 400
 
-    return render_template("admin/role_form.html", role=role, catalog=catalog, selected_keys=current_keys, name=role.name)
+    return render_template(
+        "admin/role_form.html",
+        role=role,
+        catalog=catalog,
+        grouped_catalog=grouped_catalog,
+        selected_keys=current_keys,
+        name=role.name,
+    )
+
+
+@admin_bp.route("/roles/<uuid:id>/summary", methods=["GET"])
+@login_required
+@role_required("admin")
+@protected_capability_required
+def role_summary(id: uuid.UUID) -> Any:
+    """Plain-English 'What can this role do?' summary page."""
+    role = Role.query.filter_by(id=id, organization_id=g.organization_id).first_or_404()
+    summary = rbac_service.get_role_summary(role)
+    assigned_staff = StaffProfile.query.filter_by(role_id=role.id, organization_id=g.organization_id).all()
+    return render_template(
+        "admin/role_summary.html",
+        role=role,
+        summary=summary,
+        assigned_staff=assigned_staff,
+    )
 
 
 @admin_bp.route("/roles/<uuid:id>/delete", methods=["POST"])
@@ -123,7 +181,6 @@ def role_edit(id: uuid.UUID) -> Any:
 @protected_capability_required
 def role_delete(id: uuid.UUID) -> Any:
     """Deletes an unused role."""
-    # print(f"[DEBUG] roles route {request.path} user={current_user.id}")
     role = Role.query.filter_by(id=id, organization_id=g.organization_id).first_or_404()
     try:
         rbac_service.delete_role(actor=current_user, org=g.organization, role=role)
@@ -145,7 +202,6 @@ def role_delete(id: uuid.UUID) -> Any:
 @protected_capability_required
 def staff_assign_role(id: int) -> Any:
     """Assigns a role to an approved staff profile."""
-    # print(f"[DEBUG] roles route {request.path} user={current_user.id}")
     staff_profile = StaffProfile.query.filter_by(id=id, organization_id=g.organization_id).first_or_404()
 
     role_id_str = request.form.get("role_id", "").strip()

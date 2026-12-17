@@ -10,7 +10,6 @@ from app.services import id_codec
 
 def test_roundtrip_range_1_to_1000():
     """Verify lossless encoding and decoding across 1..1000 integers."""
-    # print(f"[DEBUG] id_codec sample encode(1)={id_codec.encode(1)}")
     for i in range(1, 1001):
         token = id_codec.encode(i)
         assert isinstance(token, str)

@@ -142,5 +142,4 @@ class Trek(TenantScopedMixin, db.Model):
     created_by = db.relationship("User", foreign_keys=[created_by_user_id], lazy=True)
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] {self.__class__.__name__} id={self.id} org={self.organization_id}")
         return f"<Trek {self.id} '{self.name}' status={self.status} org={self.organization_id}>"

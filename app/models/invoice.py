@@ -36,5 +36,4 @@ class Invoice(TenantScopedMixin, db.Model):
     booking = db.relationship("Booking", backref=db.backref("invoice", uselist=False))
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] invoice {self.invoice_number} total={self.total_amount}")
         return f"<Invoice {self.id} number='{self.invoice_number}' total={self.total_amount}>"

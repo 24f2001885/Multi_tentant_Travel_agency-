@@ -137,3 +137,21 @@ class PlatformChangePasswordForm(FlaskForm):
         ],
     )
     submit = SubmitField("Change Password")
+
+
+class PlatformForcedPasswordChangeForm(FlaskForm):
+    new_password = PasswordField(
+        "New Password",
+        validators=[
+            DataRequired(message="New password is required."),
+            Length(min=8, message="Password must be at least 8 characters long."),
+        ],
+    )
+    confirm_password = PasswordField(
+        "Confirm New Password",
+        validators=[
+            DataRequired(message="Please confirm your new password."),
+            EqualTo("new_password", message="Passwords must match."),
+        ],
+    )
+    submit = SubmitField("Set New Password")

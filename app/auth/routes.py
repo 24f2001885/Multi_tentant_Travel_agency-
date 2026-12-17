@@ -61,9 +61,19 @@ def enforce_account_completion():
             logout_user()
             return redirect(url_for("auth.login"))
 
+        if getattr(current_user, "must_reset_password", False):
+            exempt_reset = {
+                "auth.forced_password_change",
+                "auth.logout",
+                "static",
+            }
+            if request.endpoint not in exempt_reset and not request.path.startswith("/static/"):
+                return redirect(url_for("auth.forced_password_change"))
+
         if getattr(current_user, "needs_account_completion", False):
             exempt_endpoints = {
                 "auth.complete_account",
+                "auth.forced_password_change",
                 "auth.logout",
                 "auth.verify_registration_otp",
                 "auth.resend_registration_otp",
@@ -72,7 +82,6 @@ def enforce_account_completion():
                 "static",
             }
             if request.endpoint not in exempt_endpoints and not request.path.startswith("/static/"):
-                # print(f"[DEBUG] completion gate user_id={getattr(current_user,'id',None)} needs=True")
                 return redirect(url_for("auth.complete_account"))
 
 
@@ -441,7 +450,6 @@ def login():
             session["capability_keys"] = rbac_service.get_capability_keys(user)
         else:
             session["capability_keys"] = []
-        # print(f"[DEBUG] login snapshot user={user.id} keys={session.get('capability_keys')}")
 
         # 1. Pending approval staff checkpoint
         if (

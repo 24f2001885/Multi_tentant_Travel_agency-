@@ -78,5 +78,4 @@ class Ticket(TenantScopedMixin, db.Model):
                 self.purge_after = self.created_at + timedelta(days=problem_days)
 
     def __repr__(self) -> str:
-        # print(f"[DEBUG] {self.__class__.__name__} id={self.id} org={self.organization_id}")
         return f"<Ticket {self.id} type={self.type} status={self.status} org={self.organization_id}>"

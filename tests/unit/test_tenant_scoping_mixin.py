@@ -19,7 +19,6 @@ from app.tenancy.scoping import (
 @pytest.mark.postgres_only
 def test_tenant_scoping_filter_on_select(app, org_a, org_b, make_trek):
     """select(Trek) returns only records belonging to the active tenant."""
-    # print(f"[DEBUG] scoping test org_a={org_a.id} org_b={org_b.id}")
     trek_a = make_trek(org_a, name="Trek Alpha")
     trek_b = make_trek(org_b, name="Trek Beta")
 
