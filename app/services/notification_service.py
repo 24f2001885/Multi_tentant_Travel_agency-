@@ -406,6 +406,44 @@ def dispatch(
     # Gate 5: Channel-specific execution
     full_mobile = f"{user.mobile_country_code}{user.mobile_number}"
 
+    def _build_tpl_vars() -> Dict[str, Any]:
+        ctx = dict(context or {})
+        org_obj = getattr(user, "organization", None)
+        booking_obj = ctx.get("booking")
+        entry_obj = ctx.get("entry")
+        ticket_obj = ctx.get("ticket")
+        trek_obj = getattr(booking_obj, "trek", None) or getattr(entry_obj, "trek", None)
+        ctx.setdefault("user_name", getattr(user, "name", None) or "Trekker")
+        ctx.setdefault("first_name", (getattr(user, "name", None) or "Trekker").split()[0])
+        ctx.setdefault("org_name", getattr(org_obj, "name", None) or "TMA")
+        ctx.setdefault("organization_id", user.organization_id)
+        if booking_obj is not None:
+            ctx.setdefault("booking_id", str(getattr(booking_obj, "id", "")))
+        if trek_obj is not None:
+            ctx.setdefault("trek_name", getattr(trek_obj, "name", ""))
+        if ticket_obj is not None:
+            ctx.setdefault("ticket_subject", getattr(ticket_obj, "subject", ""))
+        if ctx.get("raw_token"):
+            ctx.setdefault("reset_url", f"/auth/reset-password/{ctx['raw_token']}")
+        if ctx.get("body"):
+            ctx.setdefault("campaign_body", ctx["body"])
+        return ctx
+
+    def _maybe_render_governed_template(ch_name: str, default_include_footer: bool = True) -> Optional[Dict[str, Any]]:
+        try:
+            from app.services import template_service
+            norm_key = template_service.normalize_event_key(template_key)
+            tpl_obj = template_service.resolve_template(user.organization_id, norm_key, ch_name)
+            if getattr(tpl_obj, "id", None) is not None:
+                return template_service.render_template_object(
+                    tpl_obj,
+                    _build_tpl_vars(),
+                    include_footer=default_include_footer if category == "marketing" else getattr(tpl_obj, "include_policy_footer", True),
+                )
+        except Exception as exc:
+            logger.debug("Governed template lookup skipped for %s/%s: %s", template_key, ch_name, exc)
+        return None
+
     def _invoke_adapter(adapter_fn, *args, **kwargs):
         target_fn = getattr(adapter_fn, "side_effect", None)
         sig_target = target_fn if callable(target_fn) else adapter_fn
@@ -424,12 +462,21 @@ def dispatch(
             approved_template = template_key
         else:
             approved_template = WHATSAPP_TRANSACTIONAL_TEMPLATES.get(template_key)
+            if not approved_template:
+                try:
+                    from app.services import template_service
+                    tpl_obj = template_service.resolve_template(user.organization_id, template_key, "whatsapp")
+                    if getattr(tpl_obj, "meta_status", None) == "approved" and getattr(tpl_obj, "meta_template_name", None):
+                        approved_template = tpl_obj.meta_template_name
+                except Exception:
+                    pass
 
         if not approved_template:
             logger.warning("WhatsApp send skipped: unmapped template key '%s'", template_key)
             return "skipped", None
 
-        body = (context or {}).get("body")
+        rendered_tpl = _maybe_render_governed_template("whatsapp") if category != "marketing" else None
+        body = (rendered_tpl or {}).get("body") or (context or {}).get("body")
         poster_url = (context or {}).get("poster_url")
         return _invoke_adapter(
             _send_whatsapp_adapter,
@@ -442,7 +489,8 @@ def dispatch(
         )
 
     elif channel == "sms":
-        body = context.get("body", "Notification from TMA.")
+        rendered_tpl = _maybe_render_governed_template("sms") if template_key != "campaign_marketing" else None
+        body = (rendered_tpl or {}).get("body") or (context or {}).get("body", "Notification from TMA.")
         return _invoke_adapter(
             _send_sms_adapter,
             full_mobile,
@@ -452,7 +500,8 @@ def dispatch(
         )
 
     elif channel == "email":
-        subject = context.get("subject", "Notification from TMA")
+        rendered_tpl = _maybe_render_governed_template("email") if category != "marketing" else None
+        subject = (rendered_tpl or {}).get("subject") or (context or {}).get("subject", "Notification from TMA")
         if category == "marketing":
             unsub_token = generate_unsubscribe_token(user.id, "email")
             unsub_url = f"/unsubscribe/{unsub_token}"
@@ -480,13 +529,16 @@ def dispatch(
                 sender_creds=sender_creds,
             )
         else:
-            try:
-                html_body = context.get("html_body") or render_template(
-                    f"email/{template_key}.html", **context
-                )
-            except Exception as e:
-                logger.warning("Failed to render email template %s: %s", template_key, e)
-                html_body = context.get("body", f"<p>Notification: {template_key}</p>")
+            if rendered_tpl and rendered_tpl.get("html_body"):
+                html_body = rendered_tpl["html_body"]
+            else:
+                try:
+                    html_body = context.get("html_body") or render_template(
+                        f"email/{template_key}.html", **context
+                    )
+                except Exception as e:
+                    logger.warning("Failed to render email template %s: %s", template_key, e)
+                    html_body = context.get("body", f"<p>Notification: {template_key}</p>")
             attachments = context.get("attachments")
             return _invoke_adapter(
                 _send_email_adapter,
@@ -660,5 +712,53 @@ def send_review_request_email(booking: Any) -> None:
         {
             "subject": f"How was your trip? Leave a review for {booking.trek.name}",
             "html_body": html,
+            "booking": booking,
+            "review_url": review_url,
         },
     )
+
+
+def send_refund_processed_email(booking: Any, refund_amount: Any) -> None:
+    dispatch(
+        booking.user,
+        "email",
+        "transactional",
+        "refund_processed",
+        {
+            "booking": booking,
+            "refund_amount": str(refund_amount),
+            "subject": f"Refund Processed: {booking.trek.name}",
+            "body": f"Your refund of {refund_amount} for {booking.trek.name} has been processed.",
+        },
+    )
+
+
+def send_payment_failed_email(booking: Any, reason_note: str = "") -> None:
+    dispatch(
+        booking.user,
+        "email",
+        "transactional",
+        "payment_failed",
+        {
+            "booking": booking,
+            "reason_note": reason_note,
+            "subject": f"Payment Failed: {booking.trek.name}",
+            "body": f"Your payment attempt for {booking.trek.name} failed. {reason_note}",
+        },
+    )
+
+
+def send_departure_reminder(booking: Any, departure_date: str) -> None:
+    for ch in ("email", "whatsapp", "sms"):
+        dispatch(
+            booking.user,
+            ch,
+            "transactional",
+            "departure_reminder",
+            {
+                "booking": booking,
+                "departure_date": departure_date,
+                "subject": f"Departure Reminder: {booking.trek.name}",
+                "body": f"Reminder: Your trek {booking.trek.name} departs on {departure_date}.",
+            },
+        )

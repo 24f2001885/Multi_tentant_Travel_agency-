@@ -177,6 +177,11 @@ def register_user(
         # Record implied transactional email consent
         record_consent(user, "email", "transactional", granted=True, source="registration")
 
+        # Record versioned policy acceptances (terms & privacy)
+        from app.services import policy_service
+        policy_service.record_acceptance(user, "terms", org_id=user.organization_id, source="registration")
+        policy_service.record_acceptance(user, "privacy", org_id=user.organization_id, source="registration")
+
         # Record explicit registration opt-ins
         if whatsapp_transactional:
             record_consent(user, "whatsapp", "transactional", granted=True, source="registration")
@@ -248,6 +253,9 @@ def complete_account(
     user.mobile_country_code = cc
     user.mobile_number = nat
     user.terms_accepted_at = datetime.now(timezone.utc)
+    from app.services import policy_service
+    policy_service.record_acceptance(user, "terms", org_id=user.organization_id, source="account_completion")
+    policy_service.record_acceptance(user, "privacy", org_id=user.organization_id, source="account_completion")
     db.session.commit()
     return user
 

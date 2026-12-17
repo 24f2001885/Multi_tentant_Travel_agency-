@@ -1,0 +1,163 @@
+{% extends "shared/base.html" %}
+{% block title %}Message Templates — {{ current_org.name if current_org else 'Admin' }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+  <div class="row">
+    {% include "shared/sidebar_admin.html" %}
+    <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4 py-4">
+      <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+          <h2 class="mb-1">Message Templates & Triggers</h2>
+          <p class="text-muted mb-0">Customize tenant overrides per event and channel, preview safely with sample data, and manage Meta WhatsApp approvals.</p>
+        </div>
+      </div>
+
+      <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-bold">Create / Override Template</div>
+        <div class="card-body">
+          <form method="POST" action="{{ url_for('admin.templates_list') }}" class="row g-3">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+            <div class="col-md-4">
+              <label class="form-label fw-semibold">System Event</label>
+              <select name="event_key" class="form-select" required>
+                {% for key, meta in event_catalog.items() %}
+                  <option value="{{ key }}">{{ meta.label }} ({{ key }})</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-2">
+              <label class="form-label fw-semibold">Channel</label>
+              <select name="channel" class="form-select" required>
+                <option value="email">Email</option>
+                <option value="sms">SMS</option>
+                <option value="whatsapp">WhatsApp</option>
+              </select>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label fw-semibold">Email Subject (Email only)</label>
+              <input type="text" name="subject" class="form-control" placeholder="e.g. Booking Confirmed: {{ '{{' }} trek_name {{ '}}' }}">
+            </div>
+            <div class="col-12">
+              <label class="form-label fw-semibold">Template Body (Sandboxed Variables Only)</label>
+              <textarea name="body" rows="3" class="form-control font-monospace" required placeholder="Hi {{ '{{' }} first_name {{ '}}' }}, ..."></textarea>
+              <div class="form-text">Whitelisted variables: <code>{{ allowed_vars | join(', ') }}</code></div>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">CTA Button Label</label>
+              <input type="text" name="action_button_label" class="form-control" placeholder="View booking / Pay now">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">CTA URL Variable</label>
+              <select name="action_button_url_var" class="form-select">
+                <option value="">None</option>
+                <option value="booking_url">booking_url</option>
+                <option value="payment_url">payment_url</option>
+                <option value="invoice_url">invoice_url</option>
+                <option value="ticket_url">ticket_url</option>
+                <option value="reset_url">reset_url</option>
+                <option value="review_url">review_url</option>
+              </select>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Meta Template Name (WA)</label>
+              <input type="text" name="meta_template_name" class="form-control" placeholder="booking_confirmation_v1">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Meta Category (WA)</label>
+              <select name="meta_category" class="form-select">
+                <option value="utility">utility</option>
+                <option value="marketing">marketing</option>
+                <option value="authentication">authentication</option>
+              </select>
+            </div>
+            <div class="col-12 d-flex justify-content-between align-items-center">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="include_policy_footer" id="incFooter" checked>
+                <label class="form-check-label" for="incFooter">Include active Policy & Unsubscribe links in footer</label>
+              </div>
+              <button type="submit" class="btn btn-primary">Save Tenant Override</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="card shadow-sm">
+        <div class="card-header bg-white fw-bold">Active Template Resolution Matrix (Tenant Override &rarr; Platform Default)</div>
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr>
+                <th>Event</th>
+                <th>Channel</th>
+                <th>Source</th>
+                <th>Subject / Preview Body</th>
+                <th>Meta Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in matrix %}
+              {% set tpl = row.template %}
+              <tr>
+                <td>
+                  <div class="fw-semibold">{{ row.event_label }}</div>
+                  <code class="small text-muted">{{ row.event_key }}</code>
+                </td>
+                <td><span class="badge bg-secondary text-uppercase">{{ row.channel }}</span></td>
+                <td>
+                  {% if row.source == 'tenant_override' %}
+                    <span class="badge bg-primary">Tenant v{{ tpl.version }}</span>
+                  {% elif row.source == 'platform_default' %}
+                    <span class="badge bg-info text-dark">Platform v{{ tpl.version }}</span>
+                  {% else %}
+                    <span class="badge bg-light text-dark border">Starter</span>
+                  {% endif %}
+                </td>
+                <td class="small">
+                  {% if tpl.subject %}<div class="fw-semibold">{{ tpl.subject }}</div>{% endif %}
+                  <div class="text-muted text-truncate" style="max-width: 320px;">{{ tpl.body }}</div>
+                </td>
+                <td>
+                  {% if row.channel == 'whatsapp' %}
+                    {% set ms = tpl.meta_status or 'not_submitted' %}
+                    <span class="badge bg-{{ 'success' if ms == 'approved' else ('warning text-dark' if ms == 'pending' else 'secondary') }}">
+                      {{ ms }}
+                    </span>
+                    {% if tpl.meta_template_name %}<div><code class="small">{{ tpl.meta_template_name }}</code></div>{% endif %}
+                  {% else %}
+                    <span class="text-muted small">N/A</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if row.source == 'tenant_override' and tpl.id %}
+                    <div class="d-flex flex-wrap gap-1">
+                      <form method="POST" action="{{ url_for('admin.templates_test_send', id=tpl.id) }}" class="d-inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                        <button type="submit" class="btn btn-sm btn-outline-primary">Test Send</button>
+                      </form>
+                      {% if row.channel == 'whatsapp' and tpl.meta_template_name %}
+                        <form method="POST" action="{{ url_for('admin.templates_meta_submit', id=tpl.id) }}" class="d-inline">
+                          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                          <button type="submit" class="btn btn-sm btn-outline-success">Submit Meta</button>
+                        </form>
+                        <form method="POST" action="{{ url_for('admin.templates_meta_sync', id=tpl.id) }}" class="d-inline">
+                          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                          <button type="submit" class="btn btn-sm btn-outline-secondary">Sync Status</button>
+                        </form>
+                      {% endif %}
+                    </div>
+                  {% else %}
+                    <span class="text-muted small">Save override to customize / test</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+{% endblock %}

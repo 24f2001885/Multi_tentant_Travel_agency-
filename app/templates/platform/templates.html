@@ -1,0 +1,84 @@
+{% extends "platform/base_platform.html" %}
+{% block title %}Platform Message Templates — TMA Control Plane{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <h2 class="mb-1">Platform Default Message Templates</h2>
+    <p class="text-muted mb-0">Manage global fallback templates (<code>organization_id = NULL</code>) across all events and channels.</p>
+  </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+  <div class="card-header bg-white fw-bold">Update Platform Default Template</div>
+  <div class="card-body">
+    <form method="POST" action="{{ url_for('platform.platform_templates') }}" class="row g-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <div class="col-md-4">
+        <label class="form-label fw-semibold">Event</label>
+        <select name="event_key" class="form-select" required>
+          {% for key, meta in event_catalog.items() %}
+            <option value="{{ key }}">{{ meta.label }} ({{ key }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label fw-semibold">Channel</label>
+        <select name="channel" class="form-select" required>
+          <option value="email">Email</option>
+          <option value="sms">SMS</option>
+          <option value="whatsapp">WhatsApp</option>
+        </select>
+      </div>
+      <div class="col-md-6">
+        <label class="form-label fw-semibold">Email Subject</label>
+        <input type="text" name="subject" class="form-control">
+      </div>
+      <div class="col-12">
+        <label class="form-label fw-semibold">Body</label>
+        <textarea name="body" rows="3" class="form-control font-monospace" required></textarea>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label fw-semibold">Meta Template Name</label>
+        <input type="text" name="meta_template_name" class="form-control">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label fw-semibold">Meta Status</label>
+        <select name="meta_status" class="form-select">
+          <option value="approved">approved</option>
+          <option value="pending">pending</option>
+          <option value="not_submitted">not_submitted</option>
+        </select>
+      </div>
+      <div class="col-md-4 d-flex align-items-end justify-content-end">
+        <button type="submit" class="btn btn-primary">Save Platform Default</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Event</th>
+          <th>Channel</th>
+          <th>Version</th>
+          <th>Subject / Body</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in matrix %}
+        <tr>
+          <td><code>{{ row.event_key }}</code></td>
+          <td><span class="badge bg-secondary text-uppercase">{{ row.channel }}</span></td>
+          <td>v{{ row.template.version }}</td>
+          <td class="small">{{ row.template.subject or '' }} — {{ row.template.body }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

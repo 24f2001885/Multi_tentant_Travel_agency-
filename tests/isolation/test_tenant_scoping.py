@@ -38,6 +38,7 @@ from app.models.message_campaign import MessageCampaign
 from app.models.message_campaign_recipient import MessageCampaignRecipient
 from app.models.ticket_message import TicketMessage
 from app.models.tenant_sender_identity import TenantSenderIdentity
+from app.models.policy import PolicyAcceptance
 from app.services.id_codec import encode
 from app.tenancy.scoping import TenantScopedMixin, tenant_bypass, tenant_context
 from werkzeug.security import generate_password_hash
@@ -420,6 +421,20 @@ def _make_tenant_sender_identity_row(org):
     return si
 
 
+def _make_policy_acceptance_row(org):
+    u = _make_user_row(org)
+    pa = PolicyAcceptance(
+        organization_id=org.id,
+        user_id=u.id,
+        policy_type="terms",
+        policy_version=1,
+        source="isolation_test",
+    )
+    db.session.add(pa)
+    db.session.flush()
+    return pa
+
+
 MODEL_FACTORIES = {
     User: _make_user_row,
     Role: _make_role_row,
@@ -447,6 +462,7 @@ MODEL_FACTORIES = {
     MessageCampaignRecipient: _make_message_campaign_recipient_row,
     TicketMessage: _make_ticket_message_row,
     TenantSenderIdentity: _make_tenant_sender_identity_row,
+    PolicyAcceptance: _make_policy_acceptance_row,
 }
 
 

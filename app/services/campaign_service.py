@@ -137,6 +137,8 @@ def create_campaign(
             raise ValueError("WhatsApp campaigns require a provider template name.")
         if len(provider_template_name) > 100:
             raise ValueError("Provider template name cannot exceed 100 characters.")
+        from app.services import template_service
+        template_service.ensure_approved_whatsapp_template(org.id, provider_template_name)
     else:
         provider_template_name = None
 
@@ -210,6 +212,8 @@ def update_campaign(
             raise ValueError("WhatsApp campaigns require a provider template name.")
         if len(provider_template_name) > 100:
             raise ValueError("Provider template name cannot exceed 100 characters.")
+        from app.services import template_service
+        template_service.ensure_approved_whatsapp_template(org.id, provider_template_name)
     else:
         provider_template_name = None
 
@@ -336,6 +340,13 @@ def send_campaign(campaign: MessageCampaign, actor: User) -> int:
 
     if campaign.status != "tested":
         raise CampaignNotTestedError("Campaign must be test-sent successfully before final broadcast.")
+
+    if campaign.channel == "whatsapp":
+        from app.services import template_service
+        template_service.ensure_approved_whatsapp_template(
+            campaign.organization_id,
+            campaign.provider_template_name or "",
+        )
 
     # Re-resolve recipients with marketing consent at send time
     recipients_users = audience_service.resolve_segment(
