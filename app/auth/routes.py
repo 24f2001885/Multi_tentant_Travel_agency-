@@ -41,7 +41,9 @@ def _role_dashboard_url(role: str) -> str:
 
 
 def _is_safe_next_url(target: str) -> bool:
-    if not target or target.startswith("//"):
+    if not target or target.startswith(("//", "/\\")) or "\\" in target:
+        return False
+    if any(ord(ch) < 32 for ch in target):
         return False
     parsed = urlparse(target)
     return not parsed.netloc and not parsed.scheme and target.startswith("/")
