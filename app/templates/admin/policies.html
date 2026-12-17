@@ -1,0 +1,48 @@
+{% extends "shared/base.html" %}
+{% block title %}Policies & Conditions — {{ current_org.name if current_org else 'Admin' }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+  <div class="row">
+    {% include "shared/sidebar_admin.html" %}
+    <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4 py-4">
+      <h2 class="mb-1">Tenant Policies & Legal Conditions</h2>
+      <p class="text-muted mb-4">Manage versioned Terms, Privacy, Refund, Cancellation, and Safety Waiver policies. Publishing creates a new tracked version for future PolicyAcceptance records.</p>
+
+      <div class="row g-4">
+        {% for item in policies %}
+        {% set pol = item.policy %}
+        <div class="col-lg-6">
+          <div class="card shadow-sm h-100">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+              <span class="fw-bold text-uppercase">{{ item.policy_type | replace('_', ' ') }}</span>
+              <span class="badge bg-{{ 'primary' if item.source == 'tenant_override' else 'secondary' }}">
+                {{ item.source | replace('_', ' ') }} &middot; v{{ item.version }}
+              </span>
+            </div>
+            <div class="card-body">
+              <form method="POST" action="{{ url_for('admin.policies_manage') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <input type="hidden" name="policy_type" value="{{ item.policy_type }}"/>
+                <div class="mb-2">
+                  <label class="form-label small fw-semibold">Title</label>
+                  <input type="text" name="title" class="form-control" value="{{ pol.title }}" required>
+                </div>
+                <div class="mb-3">
+                  <label class="form-label small fw-semibold">Policy Body</label>
+                  <textarea name="body" rows="4" class="form-control" required>{{ pol.body }}</textarea>
+                </div>
+                <div class="d-flex justify-content-between align-items-center">
+                  <a href="{{ url_for('public.policy_detail', policy_type=item.policy_type) }}" target="_blank" class="small text-decoration-none">View Public Page</a>
+                  <button type="submit" class="btn btn-sm btn-primary">Publish New Version</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </main>
+  </div>
+</div>
+{% endblock %}

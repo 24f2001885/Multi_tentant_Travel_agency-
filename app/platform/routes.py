@@ -565,3 +565,67 @@ def sender_identity_reassign(id: uuid.UUID) -> Any:
     flash(f"Sender identity reassigned to '{target_org.name}'.", "success")
     return redirect(url_for("platform.sender_identities"))
 
+
+@platform_bp.route("/templates", methods=["GET", "POST"])
+@platform_root_bp.route("/templates", methods=["GET", "POST"])
+@platform_admin_required
+def platform_templates() -> Any:
+    """Platform Admin control plane for default MessageTemplates (organization_id = NULL)."""
+    from app.services import template_service
+
+    admin = current_platform_admin()
+    with tenant_bypass():
+        if request.method == "POST":
+            try:
+                tpl = template_service.save_template(
+                    org_id=None,
+                    event_key=request.form.get("event_key", "").strip(),
+                    channel=request.form.get("channel", "").strip(),
+                    subject=request.form.get("subject", "").strip() or None,
+                    body=request.form.get("body", "").strip(),
+                    meta_template_name=request.form.get("meta_template_name", "").strip() or None,
+                    meta_status=request.form.get("meta_status", "").strip() or None,
+                )
+                db.session.commit()
+                flash(f"Saved platform default template {tpl.event_key} ({tpl.channel}, v{tpl.version}).", "success")
+                return redirect(url_for("platform.platform_templates"))
+            except (ValueError, template_service.TemplateSecurityError) as exc:
+                db.session.rollback()
+                flash(str(exc), "danger")
+
+        matrix = template_service.list_catalog_matrix(None)
+    return render_template(
+        "platform/templates.html",
+        admin=admin,
+        matrix=matrix,
+        event_catalog=template_service.EVENT_CATALOG,
+    )
+
+
+@platform_bp.route("/policies", methods=["GET", "POST"])
+@platform_root_bp.route("/policies", methods=["GET", "POST"])
+@platform_admin_required
+def platform_policies() -> Any:
+    """Platform Admin control plane for platform default versioned Policies."""
+    from app.services import policy_service
+
+    admin = current_platform_admin()
+    with tenant_bypass():
+        if request.method == "POST":
+            try:
+                pol = policy_service.publish_policy(
+                    org_id=None,
+                    policy_type=request.form.get("policy_type", "").strip(),
+                    title=request.form.get("title", "").strip(),
+                    body=request.form.get("body", "").strip(),
+                )
+                db.session.commit()
+                flash(f"Published platform {pol.policy_type} policy v{pol.version}.", "success")
+                return redirect(url_for("platform.platform_policies"))
+            except ValueError as exc:
+                db.session.rollback()
+                flash(str(exc), "danger")
+
+        policies = policy_service.list_resolved_policies(None)
+    return render_template("platform/policies.html", admin=admin, policies=policies)
+

@@ -1,0 +1,815 @@
+"""
+Canonical Event Catalog, Starter Templates, Sandboxed Jinja2 Rendering,
+Policy Footers, and Meta WhatsApp Template Submission/Sync (Milestone P17).
+"""
+
+from datetime import datetime, timezone
+import html
+import re
+from typing import Any, Dict, List, Optional, Tuple
+import uuid
+
+from jinja2 import exceptions as jinja_exceptions
+from jinja2.sandbox import SandboxedEnvironment
+
+from app.extensions import db
+from app.models.message_template import MessageTemplate
+from app.services import policy_service, sender_identity_service
+
+
+class TemplateSecurityError(ValueError):
+    """Raised when a template contains or triggers an unsafe Jinja2 expression."""
+
+
+class TemplateApprovalError(ValueError):
+    """Raised when attempting to use an unapproved WhatsApp template."""
+
+
+CHANNELS = ("email", "sms", "whatsapp")
+META_CATEGORIES = ("utility", "marketing", "authentication")
+
+ALLOWED_TEMPLATE_VARIABLES = frozenset(
+    {
+        "user_name",
+        "first_name",
+        "org_name",
+        "otp_code",
+        "reset_url",
+        "trek_name",
+        "booking_id",
+        "booking_status",
+        "booking_url",
+        "payment_url",
+        "amount",
+        "invoice_number",
+        "invoice_url",
+        "refund_amount",
+        "reason_note",
+        "ticket_subject",
+        "ticket_reply",
+        "ticket_url",
+        "departure_date",
+        "review_url",
+        "unsubscribe_url",
+        "campaign_body",
+    }
+)
+
+EVENT_CATALOG: Dict[str, Dict[str, Any]] = {
+    "otp": {
+        "label": "Verification OTP",
+        "category": "transactional",
+        "meta_category": "authentication",
+        "variables": ["user_name", "first_name", "otp_code", "org_name"],
+    },
+    "reset_link": {
+        "label": "Password Reset Link",
+        "category": "transactional",
+        "meta_category": "authentication",
+        "variables": ["user_name", "first_name", "reset_url", "org_name"],
+    },
+    "booking_confirmed": {
+        "label": "Booking Confirmed",
+        "category": "transactional",
+        "meta_category": "utility",
+        "variables": ["first_name", "trek_name", "booking_id", "amount", "booking_url", "org_name"],
+    },
+    "booking_cancelled": {
+        "label": "Booking Cancelled",
+        "category": "transactional",
+        "meta_category": "utility",
+        "variables": ["first_name", "trek_name", "booking_id", "reason_note", "booking_url", "org_name"],
+    },
+    "waitlist_offer": {
+        "label": "Waitlist Slot Offer",
+        "category": "transactional",
+        "meta_category": "utility",
+        "variables": ["first_name", "trek_name", "payment_url", "booking_url", "org_name"],
+    },
+    "invoice": {
+        "label": "GST Invoice Issued",
+        "category": "transactional",
+        "meta_category": "utility",
+        "variables": ["first_name", "trek_name", "invoice_number", "amount", "invoice_url", "org_name"],
+    },
+    "refund_processed": {
+        "label": "Refund Processed",
+        "category": "transactional",
+        "meta_category": "utility",
+        "variables": ["first_name", "trek_name", "booking_id", "refund_amount", "booking_url", "org_name"],
+    },
+    "payment_failed": {
+        "label": "Payment Failed",
+        "category": "transactional",
+        "meta_category": "utility",
+        "variables": ["first_name", "trek_name", "booking_id", "payment_url", "reason_note", "org_name"],
+    },
+    "staff_approved": {
+        "label": "Staff Account Approved",
+        "category": "transactional",
+        "meta_category": "utility",
+        "variables": ["first_name", "user_name", "org_name"],
+    },
+    "ticket_reply": {
+        "label": "Support Ticket Reply",
+        "category": "transactional",
+        "meta_category": "utility",
+        "variables": ["first_name", "ticket_subject", "ticket_reply", "ticket_url", "org_name"],
+    },
+    "departure_reminder": {
+        "label": "Departure Reminder",
+        "category": "transactional",
+        "meta_category": "utility",
+        "variables": ["first_name", "trek_name", "departure_date", "booking_url", "org_name"],
+    },
+    "review_request": {
+        "label": "Post-Trek Review Request",
+        "category": "marketing",
+        "meta_category": "marketing",
+        "variables": ["first_name", "trek_name", "review_url", "unsubscribe_url", "org_name"],
+    },
+    "campaign_marketing": {
+        "label": "Promotional Campaign",
+        "category": "marketing",
+        "meta_category": "marketing",
+        "variables": ["first_name", "campaign_body", "unsubscribe_url", "org_name"],
+    },
+}
+
+EVENT_ALIASES: Dict[str, str] = {
+    "otp_reset": "reset_link",
+    "ticket_response": "ticket_reply",
+}
+
+# Event -> default (email subject, body, action_button_label, action_button_url_var)
+STARTER_LIBRARY: Dict[str, Dict[str, Any]] = {
+    "otp": {
+        "subject": "Your Verification Code — {{ org_name }}",
+        "body": "Hello {{ first_name }}, your verification code is {{ otp_code }}. It expires in 10 minutes.",
+        "action_button_label": None,
+        "action_button_url_var": None,
+        "meta_template_name": "tma_auth_otp_v1",
+    },
+    "reset_link": {
+        "subject": "Reset Your Password — {{ org_name }}",
+        "body": "Hello {{ first_name }}, use the link below to reset your password safely.",
+        "action_button_label": "Reset password",
+        "action_button_url_var": "reset_url",
+        "meta_template_name": "tma_password_reset_v1",
+    },
+    "booking_confirmed": {
+        "subject": "Booking Confirmed: {{ trek_name }}",
+        "body": "Hi {{ first_name }}, your booking {{ booking_id }} for {{ trek_name }} (₹{{ amount }}) is confirmed.",
+        "action_button_label": "View booking",
+        "action_button_url_var": "booking_url",
+        "meta_template_name": "booking_confirmation_v1",
+    },
+    "booking_cancelled": {
+        "subject": "Booking Cancelled: {{ trek_name }}",
+        "body": "Hi {{ first_name }}, your booking {{ booking_id }} for {{ trek_name }} was cancelled. {{ reason_note }}",
+        "action_button_label": "View booking",
+        "action_button_url_var": "booking_url",
+        "meta_template_name": "booking_cancellation_v1",
+    },
+    "waitlist_offer": {
+        "subject": "Spot Available for {{ trek_name }}!",
+        "body": "Good news {{ first_name }}! A spot opened up for {{ trek_name }}. Complete payment before the offer expires.",
+        "action_button_label": "Pay now",
+        "action_button_url_var": "payment_url",
+        "meta_template_name": "waitlist_offer_v1",
+    },
+    "invoice": {
+        "subject": "GST Tax Invoice {{ invoice_number }} — {{ org_name }}",
+        "body": "Hi {{ first_name }}, your invoice {{ invoice_number }} for {{ trek_name }} (₹{{ amount }}) is ready.",
+        "action_button_label": "Download invoice",
+        "action_button_url_var": "invoice_url",
+        "meta_template_name": "gst_invoice_v1",
+    },
+    "refund_processed": {
+        "subject": "Refund Processed: {{ trek_name }}",
+        "body": "Hi {{ first_name }}, a refund of ₹{{ refund_amount }} for booking {{ booking_id }} ({{ trek_name }}) has been processed.",
+        "action_button_label": "View booking",
+        "action_button_url_var": "booking_url",
+        "meta_template_name": "refund_processed_v1",
+    },
+    "payment_failed": {
+        "subject": "Action Required: Payment Failed for {{ trek_name }}",
+        "body": "Hi {{ first_name }}, your payment attempt for {{ trek_name }} ({{ booking_id }}) did not complete. {{ reason_note }}",
+        "action_button_label": "Pay now",
+        "action_button_url_var": "payment_url",
+        "meta_template_name": "payment_failed_v1",
+    },
+    "staff_approved": {
+        "subject": "Staff Access Approved — {{ org_name }}",
+        "body": "Welcome {{ first_name }}, your staff account for {{ org_name }} is now approved.",
+        "action_button_label": None,
+        "action_button_url_var": None,
+        "meta_template_name": "staff_approved_v1",
+    },
+    "ticket_reply": {
+        "subject": "Update on Support Ticket: {{ ticket_subject }}",
+        "body": "Hi {{ first_name }}, our team replied to your ticket '{{ ticket_subject }}': {{ ticket_reply }}",
+        "action_button_label": "Reply to ticket",
+        "action_button_url_var": "ticket_url",
+        "meta_template_name": "ticket_reply_v1",
+    },
+    "departure_reminder": {
+        "subject": "Upcoming Trek Departure: {{ trek_name }} on {{ departure_date }}",
+        "body": "Hi {{ first_name }}, get ready! Your {{ trek_name }} departure is scheduled for {{ departure_date }}.",
+        "action_button_label": "View booking",
+        "action_button_url_var": "booking_url",
+        "meta_template_name": "departure_reminder_v1",
+    },
+    "review_request": {
+        "subject": "How was {{ trek_name }}? Share your review",
+        "body": "Hi {{ first_name }}, thank you for trekking {{ trek_name }} with {{ org_name }}! Tell fellow trekkers about your experience.",
+        "action_button_label": "Leave a review",
+        "action_button_url_var": "review_url",
+        "meta_template_name": "review_request_v1",
+    },
+    "campaign_marketing": {
+        "subject": "Expedition Update from {{ org_name }}",
+        "body": "Hi {{ first_name }}, {{ campaign_body }}",
+        "action_button_label": None,
+        "action_button_url_var": None,
+        "meta_template_name": None,
+    },
+}
+
+_FORBIDDEN_TEMPLATE_PATTERNS = (
+    re.compile(r"__[a-zA-Z0-9_]+__"),
+    re.compile(r"\{\%"),
+    re.compile(r"\b(config|request|session|g|self|cycler|joiner|namespace|lipsum|url_for|get_flashed_messages)\b"),
+)
+
+_SANDBOX_ENV = SandboxedEnvironment(autoescape=True)
+_SANDBOX_ENV.globals.clear()
+
+
+class StarterTemplateFallback:
+    """Ephemeral starter template when no DB row exists yet."""
+
+    def __init__(self, event_key: str, channel: str, organization_id: Optional[uuid.UUID] = None):
+        canonical_key = normalize_event_key(event_key)
+        meta = EVENT_CATALOG[canonical_key]
+        starter = STARTER_LIBRARY[canonical_key]
+        self.id = None
+        self.organization_id = organization_id
+        self.event_key = canonical_key
+        self.channel = channel
+        self.locale = "en"
+        self.subject = starter["subject"]
+        self.body = starter["body"]
+        self.action_button_label = starter["action_button_label"] if channel == "email" else None
+        self.action_button_url_var = starter["action_button_url_var"] if channel == "email" else None
+        self.variable_schema = list(meta["variables"])
+        self.version = 1
+        self.is_active = True
+        self.meta_template_name = starter["meta_template_name"] if channel == "whatsapp" else None
+        self.meta_category = meta["meta_category"] if channel == "whatsapp" else None
+        self.meta_status = "approved" if (channel == "whatsapp" and starter["meta_template_name"]) else None
+        self.meta_template_id = None
+        self.meta_rejection_reason = None
+        self.include_policy_footer = True
+        self.is_platform_default = True
+
+
+def normalize_event_key(event_key: str) -> str:
+    key = (event_key or "").strip().lower()
+    key = EVENT_ALIASES.get(key, key)
+    if key not in EVENT_CATALOG:
+        raise ValueError(f"Unsupported event_key: {event_key}")
+    return key
+
+
+def validate_template_syntax(text: str) -> None:
+    """Rejects unsafe Jinja tags/attributes before persistence and verifies sandbox compilation."""
+    if not text:
+        return
+    for pat in _FORBIDDEN_TEMPLATE_PATTERNS:
+        if pat.search(text):
+            raise TemplateSecurityError("Template contains disallowed Jinja directive or internal identifier.")
+    try:
+        _SANDBOX_ENV.parse(text)
+    except jinja_exceptions.TemplateSyntaxError as exc:
+        raise ValueError(f"Invalid template syntax: {exc}") from exc
+
+
+def _build_safe_context(
+    event_key: str,
+    raw_context: Optional[Dict[str, Any]],
+    extra_schema: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    allowed = set(EVENT_CATALOG[event_key]["variables"])
+    if extra_schema:
+        allowed.update(k for k in extra_schema if k in ALLOWED_TEMPLATE_VARIABLES)
+    allowed &= ALLOWED_TEMPLATE_VARIABLES
+
+    safe: Dict[str, Any] = {}
+    src = raw_context or {}
+    for key in allowed:
+        val = src.get(key, "")
+        if val is None:
+            safe[key] = ""
+        elif isinstance(val, (str, int, float, bool)):
+            safe[key] = val
+        else:
+            safe[key] = str(val)
+    return safe
+
+
+def render_template_object(
+    template_obj: Any,
+    raw_context: Optional[Dict[str, Any]],
+    include_footer: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """
+    Safely renders subject, body, optional email CTA button, and policy/unsubscribe footer
+    using Jinja2 SandboxedEnvironment and a strict variable whitelist.
+    """
+    event_key = normalize_event_key(template_obj.event_key)
+    safe_ctx = _build_safe_context(
+        event_key,
+        raw_context,
+        getattr(template_obj, "variable_schema", None),
+    )
+
+    for field_text in (template_obj.subject or "", template_obj.body or ""):
+        validate_template_syntax(field_text)
+
+    try:
+        rendered_subject = (
+            _SANDBOX_ENV.from_string(template_obj.subject).render(**safe_ctx)
+            if template_obj.subject
+            else ""
+        )
+        rendered_body = _SANDBOX_ENV.from_string(template_obj.body or "").render(**safe_ctx)
+    except jinja_exceptions.SecurityError as exc:
+        raise TemplateSecurityError(f"Blocked unsafe template evaluation: {exc}") from exc
+
+    org_id = getattr(template_obj, "organization_id", None) or (raw_context or {}).get("organization_id")
+    use_footer = (
+        include_footer
+        if include_footer is not None
+        else bool(getattr(template_obj, "include_policy_footer", True))
+    )
+
+    action_url = None
+    action_label = getattr(template_obj, "action_button_label", None)
+    url_var = getattr(template_obj, "action_button_url_var", None)
+    if action_label and url_var and url_var in safe_ctx and safe_ctx[url_var]:
+        action_url = str(safe_ctx[url_var])
+
+    html_parts = [f"<div class='tma-email-body'><p>{rendered_body}</p>"]
+    if template_obj.channel == "email" and action_label and action_url:
+        escaped_url = html.escape(action_url, quote=True)
+        escaped_label = html.escape(action_label)
+        html_parts.append(
+            f"<p style='margin:16px 0;'><a href='{escaped_url}' "
+            "style='display:inline-block;padding:10px 18px;background:#0d6efd;color:#fff;"
+            f"text-decoration:none;border-radius:6px;font-weight:600;'>{escaped_label}</a></p>"
+        )
+
+    if template_obj.channel == "email" and use_footer:
+        links = policy_service.get_policy_footer_links(org_id)
+        footer_anchors = " · ".join(
+            f"<a href='{html.escape(item['path'], quote=True)}'>{html.escape(item['title'])}</a>"
+            for item in links
+        )
+        unsub_line = ""
+        if safe_ctx.get("unsubscribe_url"):
+            unsub_href = html.escape(str(safe_ctx["unsubscribe_url"]), quote=True)
+            unsub_line = f" | <a href='{unsub_href}'>Unsubscribe</a>"
+        html_parts.append(
+            f"<hr style='margin-top:24px;border:none;border-top:1px solid #dee2e6;'/>"
+            f"<p style='font-size:12px;color:#6c757d;'>Policies: {footer_anchors}{unsub_line}</p>"
+        )
+    elif use_footer and EVENT_CATALOG[event_key]["category"] == "marketing":
+        rendered_body = f"{rendered_body} (Reply STOP to opt out)"
+
+    html_parts.append("</div>")
+
+    return {
+        "subject": rendered_subject,
+        "body": rendered_body,
+        "html_body": "\n".join(html_parts),
+        "action_label": action_label if action_url else None,
+        "action_url": action_url,
+    }
+
+
+def resolve_template(
+    org_id: Optional[uuid.UUID],
+    event_key: str,
+    channel: str,
+    locale: str = "en",
+) -> Any:
+    """
+    Resolution order:
+    1. Active tenant override (organization_id == org_id)
+    2. Active platform default (organization_id IS NULL)
+    3. Built-in STARTER_LIBRARY baseline
+    """
+    canonical_key = normalize_event_key(event_key)
+    ch = (channel or "").strip().lower()
+    if ch not in CHANNELS:
+        raise ValueError(f"Unsupported channel: {channel}")
+    loc = (locale or "en").strip().lower()
+
+    if org_id is not None:
+        tenant_tpl = (
+            MessageTemplate.query.filter_by(
+                organization_id=org_id,
+                event_key=canonical_key,
+                channel=ch,
+                locale=loc,
+                is_active=True,
+            )
+            .order_by(MessageTemplate.version.desc())
+            .first()
+        )
+        if tenant_tpl is not None:
+            return tenant_tpl
+
+    platform_tpl = (
+        MessageTemplate.query.filter(
+            MessageTemplate.organization_id.is_(None),
+            MessageTemplate.event_key == canonical_key,
+            MessageTemplate.channel == ch,
+            MessageTemplate.locale == loc,
+            MessageTemplate.is_active.is_(True),
+        )
+        .order_by(MessageTemplate.version.desc())
+        .first()
+    )
+    if platform_tpl is not None:
+        return platform_tpl
+
+    return StarterTemplateFallback(canonical_key, ch, organization_id=org_id)
+
+
+def list_catalog_matrix(org_id: Optional[uuid.UUID]) -> List[Dict[str, Any]]:
+    """Returns resolved template status per (event_key, channel) for dashboard rendering."""
+    rows: List[Dict[str, Any]] = []
+    for key, meta in EVENT_CATALOG.items():
+        for ch in CHANNELS:
+            tpl = resolve_template(org_id, key, ch)
+            source = "starter"
+            if getattr(tpl, "id", None) is not None:
+                source = "tenant_override" if tpl.organization_id else "platform_default"
+            rows.append(
+                {
+                    "event_key": key,
+                    "event_label": meta["label"],
+                    "category": meta["category"],
+                    "channel": ch,
+                    "template": tpl,
+                    "source": source,
+                }
+            )
+    return rows
+
+
+def save_template(
+    *,
+    org_id: Optional[uuid.UUID],
+    event_key: str,
+    channel: str,
+    body: str,
+    subject: Optional[str] = None,
+    locale: str = "en",
+    action_button_label: Optional[str] = None,
+    action_button_url_var: Optional[str] = None,
+    meta_template_name: Optional[str] = None,
+    meta_category: Optional[str] = None,
+    meta_status: Optional[str] = None,
+    include_policy_footer: bool = True,
+) -> MessageTemplate:
+    """Creates/updates a versioned tenant override or platform default after SSTI validation."""
+    canonical_key = normalize_event_key(event_key)
+    ch = (channel or "").strip().lower()
+    if ch not in CHANNELS:
+        raise ValueError(f"Unsupported channel: {channel}")
+
+    validate_template_syntax(subject or "")
+    validate_template_syntax(body or "")
+    if not (body or "").strip():
+        raise ValueError("Template body is required.")
+
+    loc = (locale or "en").strip().lower()
+    if org_id is None:
+        previous = (
+            MessageTemplate.query.filter(
+                MessageTemplate.organization_id.is_(None),
+                MessageTemplate.event_key == canonical_key,
+                MessageTemplate.channel == ch,
+                MessageTemplate.locale == loc,
+            )
+            .order_by(MessageTemplate.version.desc())
+            .all()
+        )
+    else:
+        previous = (
+            MessageTemplate.query.filter_by(
+                organization_id=org_id,
+                event_key=canonical_key,
+                channel=ch,
+                locale=loc,
+            )
+            .order_by(MessageTemplate.version.desc())
+            .all()
+        )
+
+    next_ver = (previous[0].version + 1) if previous else 1
+    for prev in previous:
+        if prev.is_active:
+            prev.is_active = False
+
+    clean_meta_cat = None
+    clean_meta_status = None
+    clean_meta_name = (meta_template_name or "").strip() or None
+    if ch == "whatsapp":
+        clean_meta_cat = (meta_category or EVENT_CATALOG[canonical_key]["meta_category"]).strip().lower()
+        if clean_meta_cat not in META_CATEGORIES:
+            raise ValueError(f"Invalid Meta category: {meta_category}")
+        if meta_status in ("pending", "approved", "rejected", "not_submitted"):
+            clean_meta_status = meta_status
+        else:
+            clean_meta_status = "not_submitted"
+
+    clean_url_var = (action_button_url_var or "").strip() or None
+    if clean_url_var and clean_url_var not in ALLOWED_TEMPLATE_VARIABLES:
+        raise ValueError(f"Disallowed action URL variable: {clean_url_var}")
+
+    tpl = MessageTemplate(
+        organization_id=org_id,
+        event_key=canonical_key,
+        channel=ch,
+        locale=loc,
+        subject=(subject or "").strip() or None,
+        body=body.strip(),
+        action_button_label=(action_button_label or "").strip() or None,
+        action_button_url_var=clean_url_var,
+        variable_schema=list(EVENT_CATALOG[canonical_key]["variables"]),
+        version=next_ver,
+        is_active=True,
+        meta_template_name=clean_meta_name,
+        meta_category=clean_meta_cat,
+        meta_status=clean_meta_status,
+        include_policy_footer=bool(include_policy_footer),
+    )
+    db.session.add(tpl)
+    db.session.flush()
+    return tpl
+
+
+def build_sample_context(event_key: str, org: Any = None) -> Dict[str, Any]:
+    """Builds realistic sample variable data for previewing and test-sending templates."""
+    org_name = getattr(org, "name", None) or "TMA Expeditions"
+    return {
+        "user_name": "Aarav Sharma",
+        "first_name": "Aarav",
+        "org_name": org_name,
+        "otp_code": "482913",
+        "reset_url": "https://demo.example.com/auth/reset/sample-token",
+        "trek_name": "Kedarkantha Winter Summit",
+        "booking_id": "BK-2026-0042",
+        "booking_status": "confirmed",
+        "booking_url": "https://demo.example.com/trekker/bookings/sample",
+        "payment_url": "https://demo.example.com/trekker/pay/sample",
+        "amount": "12,500.00",
+        "invoice_number": "INV-2026-0009",
+        "invoice_url": "https://demo.example.com/trekker/invoice/sample",
+        "refund_amount": "5,000.00",
+        "reason_note": "Weather advisory rescheduling.",
+        "ticket_subject": "Gear rental sizing query",
+        "ticket_reply": "Medium crampons and gaiters are reserved for your batch.",
+        "ticket_url": "https://demo.example.com/trekker/tickets/sample",
+        "departure_date": "15 Jan 2027",
+        "review_url": "https://demo.example.com/treks/sample/review",
+        "unsubscribe_url": "https://demo.example.com/unsubscribe/sample",
+        "campaign_body": "Early-bird winter batches are now open!",
+        "organization_id": getattr(org, "id", None),
+    }
+
+
+def _meta_graph_submit_template(
+    waba_id: str,
+    access_token: str,
+    template_name: str,
+    category: str,
+    body_text: str,
+    language: str = "en_US",
+) -> Tuple[str, str]:
+    """HTTP seam for Meta Cloud API template submission."""
+    import requests
+
+    url = f"https://graph.facebook.com/v19.0/{waba_id}/message_templates"
+    payload = {
+        "name": template_name,
+        "category": category.upper(),
+        "language": language,
+        "components": [{"type": "BODY", "text": body_text}],
+    }
+    resp = requests.post(
+        url,
+        headers={"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"},
+        json=payload,
+        timeout=15,
+    )
+    if resp.status_code >= 400:
+        raise ValueError(f"Meta template submission failed ({resp.status_code}): {resp.text[:200]}")
+    data = resp.json()
+    return str(data.get("id") or ""), str(data.get("status") or "PENDING").lower()
+
+
+def _meta_graph_fetch_template_status(
+    waba_id: str,
+    access_token: str,
+    template_name: str,
+) -> Tuple[str, Optional[str]]:
+    """HTTP seam for Meta Cloud API template status polling."""
+    import requests
+
+    url = f"https://graph.facebook.com/v19.0/{waba_id}/message_templates"
+    resp = requests.get(
+        url,
+        headers={"Authorization": f"Bearer {access_token}"},
+        params={"name": template_name},
+        timeout=15,
+    )
+    if resp.status_code >= 400:
+        raise ValueError(f"Meta status sync failed ({resp.status_code}): {resp.text[:200]}")
+    items = resp.json().get("data") or []
+    if not items:
+        return "pending", None
+    top = items[0]
+    raw_status = str(top.get("status") or "PENDING").lower()
+    if raw_status not in ("pending", "approved", "rejected"):
+        raw_status = "pending"
+    return raw_status, top.get("rejected_reason")
+
+
+def submit_whatsapp_template_to_meta(
+    template: MessageTemplate,
+    org_id: uuid.UUID,
+) -> MessageTemplate:
+    """Submits a WhatsApp MessageTemplate through the tenant's verified WABA identity."""
+    if template.channel != "whatsapp":
+        raise ValueError("Only WhatsApp templates can be submitted to Meta.")
+    if not template.meta_template_name:
+        raise ValueError("meta_template_name is required before submitting to Meta.")
+
+    resolved = sender_identity_service.resolve_verified_sender(
+        org_id, "whatsapp", "campaign"
+    ) or sender_identity_service.resolve_verified_sender(org_id, "whatsapp", "transactional")
+    if resolved is None:
+        raise ValueError("No verified WhatsApp sender identity configured for this tenant.")
+
+    identity, creds = resolved
+    waba_id = (creds.get("waba_id") or identity.value or "").strip()
+    token = (creds.get("access_token") or "").strip()
+    if not waba_id or not token:
+        raise ValueError("Tenant WhatsApp credentials (waba_id and access_token) are incomplete.")
+
+    meta_id, meta_status = _meta_graph_submit_template(
+        waba_id=waba_id,
+        access_token=token,
+        template_name=template.meta_template_name,
+        category=template.meta_category or "utility",
+        body_text=template.body,
+    )
+    template.meta_template_id = meta_id or template.meta_template_id
+    template.meta_status = meta_status if meta_status in ("pending", "approved", "rejected") else "pending"
+    template.updated_at = datetime.now(timezone.utc)
+    db.session.flush()
+    return template
+
+
+def sync_whatsapp_template_status(
+    template: MessageTemplate,
+    org_id: uuid.UUID,
+) -> MessageTemplate:
+    """Syncs WhatsApp template approval status from Meta Cloud API."""
+    if template.channel != "whatsapp" or not template.meta_template_name:
+        raise ValueError("Template must be a named WhatsApp template.")
+
+    resolved = sender_identity_service.resolve_verified_sender(
+        org_id, "whatsapp", "campaign"
+    ) or sender_identity_service.resolve_verified_sender(org_id, "whatsapp", "transactional")
+    if resolved is None:
+        raise ValueError("No verified WhatsApp sender identity configured for this tenant.")
+
+    identity, creds = resolved
+    waba_id = (creds.get("waba_id") or identity.value or "").strip()
+    token = (creds.get("access_token") or "").strip()
+    if not waba_id or not token:
+        raise ValueError("Tenant WhatsApp credentials are incomplete.")
+
+    status, reason = _meta_graph_fetch_template_status(
+        waba_id=waba_id,
+        access_token=token,
+        template_name=template.meta_template_name,
+    )
+    template.meta_status = status
+    template.meta_rejection_reason = reason
+    template.updated_at = datetime.now(timezone.utc)
+    db.session.flush()
+    return template
+
+
+def list_approved_whatsapp_templates(org_id: Optional[uuid.UUID]) -> List[MessageTemplate]:
+    """Returns active Meta-approved WhatsApp templates visible to the tenant."""
+    if org_id is None:
+        return (
+            MessageTemplate.query.filter(
+                MessageTemplate.organization_id.is_(None),
+                MessageTemplate.channel == "whatsapp",
+                MessageTemplate.is_active.is_(True),
+                MessageTemplate.meta_status == "approved",
+            )
+            .order_by(MessageTemplate.event_key.asc())
+            .all()
+        )
+    return (
+        MessageTemplate.query.filter(
+            (MessageTemplate.organization_id == org_id) | MessageTemplate.organization_id.is_(None),
+            MessageTemplate.channel == "whatsapp",
+            MessageTemplate.is_active.is_(True),
+            MessageTemplate.meta_status == "approved",
+        )
+        .order_by(MessageTemplate.organization_id.desc(), MessageTemplate.event_key.asc())
+        .all()
+    )
+
+
+def ensure_approved_whatsapp_template(org_id: uuid.UUID, template_name: str) -> None:
+    """
+    Validates that a named WhatsApp campaign template is approved when matching
+    MessageTemplate governance rows exist for the org/platform.
+    """
+    name = (template_name or "").strip()
+    if not name:
+        raise TemplateApprovalError("A Meta template name is required for WhatsApp campaigns.")
+
+    matching = (
+        MessageTemplate.query.filter(
+            (MessageTemplate.organization_id == org_id) | MessageTemplate.organization_id.is_(None),
+            MessageTemplate.channel == "whatsapp",
+            MessageTemplate.meta_template_name == name,
+            MessageTemplate.is_active.is_(True),
+        )
+        .order_by(MessageTemplate.organization_id.desc())
+        .all()
+    )
+    if matching:
+        if not any(m.meta_status == "approved" for m in matching):
+            raise TemplateApprovalError(
+                f"WhatsApp template '{name}' is not Meta-approved (status: {matching[0].meta_status})."
+            )
+        return
+
+    # If this tenant has enrolled its own WhatsApp template governance library, enforce selection from approved templates
+    tenant_governed = (
+        MessageTemplate.query.filter_by(
+            organization_id=org_id,
+            channel="whatsapp",
+            is_active=True,
+        ).count()
+        > 0
+    )
+    if tenant_governed:
+        raise TemplateApprovalError(
+            f"WhatsApp template '{name}' is not in the Meta-approved template library."
+        )
+
+
+def ensure_platform_default_templates() -> int:
+    """Idempotently seeds starter templates for every canonical event and channel."""
+    created = 0
+    for event_key, starter in STARTER_LIBRARY.items():
+        for channel in CHANNELS:
+            existing = MessageTemplate.query.filter(
+                MessageTemplate.organization_id.is_(None),
+                MessageTemplate.event_key == event_key,
+                MessageTemplate.channel == channel,
+                MessageTemplate.locale == "en",
+            ).first()
+            if existing is None:
+                save_template(
+                    org_id=None,
+                    event_key=event_key,
+                    channel=channel,
+                    subject=starter["subject"] if channel == "email" else None,
+                    body=starter["body"],
+                    action_button_label=starter["action_button_label"] if channel == "email" else None,
+                    action_button_url_var=starter["action_button_url_var"] if channel == "email" else None,
+                    meta_template_name=starter["meta_template_name"] if channel == "whatsapp" else None,
+                    meta_category=EVENT_CATALOG[event_key]["meta_category"] if channel == "whatsapp" else None,
+                    meta_status="approved" if (channel == "whatsapp" and starter["meta_template_name"]) else None,
+                    include_policy_footer=True,
+                )
+                created += 1
+    if created:
+        db.session.commit()
+    return created

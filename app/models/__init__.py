@@ -31,6 +31,8 @@ from app.models.message_campaign_recipient import MessageCampaignRecipient
 from app.models.ticket_message import TicketMessage
 from app.models.tenant_backup import TenantBackup
 from app.models.tenant_sender_identity import TenantSenderIdentity
+from app.models.message_template import MessageTemplate
+from app.models.policy import Policy, PolicyAcceptance
 
 __all__ = [
     "User",
@@ -66,6 +68,9 @@ __all__ = [
     "TicketMessage",
     "TenantBackup",
     "TenantSenderIdentity",
+    "MessageTemplate",
+    "Policy",
+    "PolicyAcceptance",
 ]
 
 

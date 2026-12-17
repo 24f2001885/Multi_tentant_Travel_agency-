@@ -294,3 +294,28 @@ def unsubscribe(token: str):
 
     return render_template("trekker/unsubscribe.html", channel=channel, confirmed=False, token=token, user=user)
 
+
+@public_bp.route("/policies")
+def policies_index():
+    """Lists resolved Policies & Conditions for the active tenant/platform."""
+    from flask import g
+    from app.services import policy_service
+
+    org_id = g.organization.id if getattr(g, "organization", None) else None
+    policies = policy_service.list_resolved_policies(org_id)
+    return render_template("public/policies_index.html", policies=policies)
+
+
+@public_bp.route("/policies/<policy_type>")
+def policy_detail(policy_type: str):
+    """Renders a resolved tenant or platform policy by type."""
+    from flask import abort, g
+    from app.services import policy_service
+
+    org_id = g.organization.id if getattr(g, "organization", None) else None
+    try:
+        policy = policy_service.resolve_policy(org_id, policy_type)
+    except ValueError:
+        abort(404)
+    return render_template("public/policy_detail.html", policy=policy)
+

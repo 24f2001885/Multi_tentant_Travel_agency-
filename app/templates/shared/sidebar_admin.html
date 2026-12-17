@@ -165,6 +165,16 @@
                 </a>
             </li>
             <li>
+                <a href="{{ url_for('admin.templates_list') }}" class="nav-link {% if 'templates' in request.endpoint %}active{% else %}text-white{% endif %}">
+                    Message Templates
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('admin.policies_manage') }}" class="nav-link {% if 'policies' in request.endpoint %}active{% else %}text-white{% endif %}">
+                    Policies &amp; Terms
+                </a>
+            </li>
+            <li>
                 <a href="{{ url_for('admin.admin_backups') }}" class="nav-link d-flex align-items-center justify-content-between {% if 'backup' in request.endpoint %}active{% else %}text-white{% endif %}">
                     <span>Backups</span>
                     {% if current_org and not current_org.has_feature('backups') %}

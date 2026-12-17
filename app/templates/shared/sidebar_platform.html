@@ -26,6 +26,18 @@
       </a>
     </li>
     <li class="nav-item mb-1">
+      <a href="{{ url_for('platform.platform_templates') }}" class="nav-link text-white {{ 'active' if 'platform_templates' in request.endpoint else '' }}" style="{{ 'background-color: var(--platform-accent, #7C3AED);' if 'platform_templates' in request.endpoint else '' }}">
+        <i class="bi bi-envelope-paper me-2"></i>
+        Default Templates
+      </a>
+    </li>
+    <li class="nav-item mb-1">
+      <a href="{{ url_for('platform.platform_policies') }}" class="nav-link text-white {{ 'active' if 'platform_policies' in request.endpoint else '' }}" style="{{ 'background-color: var(--platform-accent, #7C3AED);' if 'platform_policies' in request.endpoint else '' }}">
+        <i class="bi bi-file-earmark-text me-2"></i>
+        Default Policies
+      </a>
+    </li>
+    <li class="nav-item mb-1">
       <a href="{{ url_for('platform.monitoring') }}" class="nav-link text-white {{ 'active' if request.endpoint == 'platform.monitoring' else '' }}" style="{{ 'background-color: var(--platform-accent, #7C3AED);' if request.endpoint == 'platform.monitoring' else '' }}">
         <i class="bi bi-activity me-2"></i>
         Monitoring
