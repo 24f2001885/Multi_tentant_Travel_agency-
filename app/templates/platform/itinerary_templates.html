@@ -1,0 +1,44 @@
+{% extends "platform/base_platform.html" %}
+{% block title %}Itinerary Marketplace & Custom Requests — TMA Control Plane{% endblock %}
+
+{% block content %}
+<h2 class="mb-1">Itinerary Templates &amp; Custom Requests</h2>
+<p class="text-muted mb-4">Manage curated/premium itinerary marketplace items and quote or deliver bespoke tenant requests.</p>
+
+<div class="card shadow-sm">
+  <div class="card-header bg-white fw-bold">Tenant Custom Template Requests</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light"><tr><th>Tenant</th><th>Title</th><th>Days</th><th>Status</th><th>Quote / Deliver</th></tr></thead>
+      <tbody>
+        {% for req in custom_requests %}
+        <tr>
+          <td class="small">{{ req.organization.name if req.organization else req.organization_id }}</td>
+          <td class="fw-semibold">{{ req.title }}</td>
+          <td>{{ req.duration_days }}</td>
+          <td><span class="badge bg-secondary">{{ req.status }}</span></td>
+          <td>
+            {% if req.status == 'requested' %}
+            <form method="POST" action="{{ url_for('platform.platform_custom_template_quote', req_id=req.id) }}" class="d-flex gap-1">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+              <input type="number" step="0.01" name="quoted_price" class="form-control form-control-sm" style="width:100px;" placeholder="Price" required>
+              <button type="submit" class="btn btn-sm btn-outline-primary">Send Quote</button>
+            </form>
+            {% elif req.status in ('quoted', 'paid') %}
+            <form method="POST" action="{{ url_for('platform.platform_custom_template_deliver', req_id=req.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+              <button type="submit" class="btn btn-sm btn-outline-success">Deliver Template</button>
+            </form>
+            {% else %}
+            <span class="text-success small">Delivered</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center py-4 text-muted">No custom template requests yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

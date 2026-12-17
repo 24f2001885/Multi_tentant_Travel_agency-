@@ -34,6 +34,7 @@ PROTECTED_CAPABILITY_KEYS: Set[str] = {
 CAPABILITY_CATALOG: List[tuple[str, str, bool]] = [
     # Non-protected staff capabilities
     ("treks.manage_assigned", "Manage assigned treks, batches, and slot availability", False),
+    ("itinerary.use_templates", "Apply curated and purchased itinerary templates to treks", False),
     ("participants.view", "View trekker rosters, participant medical notes, and emergency contacts", False),
     ("payments.view_assigned", "View payment and transaction statuses on assigned treks", False),
     ("tickets.view", "View incoming customer query and problem tickets", False),
@@ -68,6 +69,11 @@ CAPABILITY_METADATA: Dict[str, Dict[str, str]] = {
         "label": "Manage assigned treks",
         "group": "Treks",
         "description": "Manage assigned treks, batches, and slot availability.",
+    },
+    "itinerary.use_templates": {
+        "label": "Use itinerary templates",
+        "group": "Treks",
+        "description": "Apply curated and purchased itinerary templates or request custom templates.",
     },
     "treks.create": {
         "label": "Create new treks",

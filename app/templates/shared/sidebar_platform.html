@@ -44,6 +44,12 @@
       </a>
     </li>
     <li class="nav-item mb-1">
+      <a href="{{ url_for('platform.platform_itinerary_templates') }}" class="nav-link text-white {{ 'active' if 'platform_itinerary_templates' in request.endpoint else '' }}" style="{{ 'background-color: var(--platform-accent, #7C3AED);' if 'platform_itinerary_templates' in request.endpoint else '' }}">
+        <i class="bi bi-map me-2"></i>
+        Itinerary Templates
+      </a>
+    </li>
+    <li class="nav-item mb-1">
       <a href="{{ url_for('platform.platform_policies') }}" class="nav-link text-white {{ 'active' if 'platform_policies' in request.endpoint else '' }}" style="{{ 'background-color: var(--platform-accent, #7C3AED);' if 'platform_policies' in request.endpoint else '' }}">
         <i class="bi bi-file-earmark-text me-2"></i>
         Default Policies

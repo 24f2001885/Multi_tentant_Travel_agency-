@@ -50,6 +50,7 @@ def initiate_booking(
     trek_id: int,
     participants: Optional[List[Dict[str, Any]]] = None,
     coupon_code: Optional[str] = None,
+    departure_id: Optional[Any] = None,
 ) -> Booking:
     """
     Initiates a booking under PostgreSQL row-level locking on the trek row.
@@ -87,26 +88,46 @@ def initiate_booking(
     if slot_count < 1:
         raise InvalidParticipantsError("A booking must contain at least one participant.")
 
-    # 2. Row-level lock on the specific trek
+    # 2. Row-level lock on departure (or trek + default departure)
+    from app.models.trek_departure import TrekDeparture
+    from app.services import departure_service
+
     trek = Trek.query.with_for_update().filter_by(id=trek_id).first()
     if trek is None or trek.status != "open":
         db.session.rollback()
         raise TrekUnavailableError(f"Trek {trek_id} is not open for bookings.")
 
+    departure = None
+    if departure_id is not None:
+        departure = TrekDeparture.query.with_for_update().filter_by(
+            id=departure_id, trek_id=trek_id
+        ).first()
+        if departure is None or departure.status != "open":
+            db.session.rollback()
+            raise TrekUnavailableError(f"Departure {departure_id} is not open for bookings.")
+    else:
+        departure = departure_service.ensure_default_departure(trek)
+        departure = TrekDeparture.query.with_for_update().filter_by(id=departure.id).first()
+
     # Check effective slots (excluding other users' active waitlist holds)
-    effective_slots = waitlist_service.effective_available(trek, for_user_id=user_id)
+    effective_slots = waitlist_service.effective_available(trek, for_user_id=user_id, departure=departure)
     if effective_slots < slot_count:
         db.session.rollback()
         raise TrekUnavailableError(
             f"Trek {trek_id} has only {effective_slots} slot(s) available; requested {slot_count}."
         )
 
-    # 3. Duplicate active booking guard
-    existing = Booking.query.filter(
+    # 3. Duplicate active booking guard (scoped to departure)
+    existing_q = Booking.query.filter(
         Booking.user_id == user_id,
         Booking.trek_id == trek_id,
         Booking.status.in_(("pending", "booked")),
-    ).first()
+    )
+    if departure is not None:
+        existing_q = existing_q.filter(
+            (Booking.departure_id == departure.id) | Booking.departure_id.is_(None)
+        )
+    existing = existing_q.first()
     if existing is not None:
         db.session.rollback()
         raise DuplicateActiveBookingError(
@@ -120,8 +141,9 @@ def initiate_booking(
         db.session.rollback()
         raise RouteNotLinkedError("Online bookings are unavailable until payout account is verified.")
 
-    # 5. Pricing and coupon computation
-    base_amount = Decimal(str(trek.price)) * Decimal(str(slot_count))
+    # 5. Pricing and coupon computation (use departure price override if present)
+    unit_price = departure.effective_price if departure is not None else Decimal(str(trek.price))
+    base_amount = unit_price * Decimal(str(slot_count))
     coupon = None
     discount = Decimal("0.00")
     if coupon_code and coupon_code.strip():
@@ -135,6 +157,7 @@ def initiate_booking(
         organization_id=trek.organization_id,
         user_id=user_id,
         trek_id=trek_id,
+        departure_id=departure.id if departure is not None else None,
         slot_count=slot_count,
         total_price=final_amount,
         booking_channel="online",

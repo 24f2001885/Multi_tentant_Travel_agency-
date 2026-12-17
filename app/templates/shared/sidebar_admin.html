@@ -80,6 +80,11 @@
                 </a>
             </li>
             <li>
+                <a href="{{ url_for('admin.itinerary_templates_list') }}" class="nav-link {% if 'itinerary_templates' in request.endpoint %}active{% else %}text-white{% endif %}">
+                    Itinerary Templates
+                </a>
+            </li>
+            <li>
                 <a href="{{ url_for('admin.staff_list') }}" class="nav-link {% if 'staff' in request.endpoint %}active{% else %}text-white{% endif %}">
                     Staff
                 </a>

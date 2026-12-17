@@ -5,7 +5,7 @@ Framework-agnostic.
 
 from datetime import datetime, timedelta, timezone
 import os
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from app.extensions import db
 from app.models.waitlist_entry import WaitlistEntry
@@ -24,23 +24,33 @@ class WaitlistError(Exception):
     pass
 
 
-def effective_available(trek: Trek, for_user_id: Optional[int] = None) -> int:
+def effective_available(trek: Trek, for_user_id: Optional[int] = None, departure: Optional[Any] = None) -> int:
     """
-    Computes effective available slots on a trek.
+    Computes effective available slots on a trek or specific departure.
     Excludes slots reserved by live 'offered' waitlist entries held by *other* users.
     """
     now = datetime.now(timezone.utc)
-    # Query live offers on this trek
-    offered_query = WaitlistEntry.query.filter(
-        WaitlistEntry.trek_id == trek.id,
-        WaitlistEntry.status == "offered",
-        WaitlistEntry.offer_expires_at > now,
-    )
+    if departure is not None:
+        offered_query = WaitlistEntry.query.filter(
+            WaitlistEntry.trek_id == trek.id,
+            (WaitlistEntry.departure_id == departure.id) | WaitlistEntry.departure_id.is_(None),
+            WaitlistEntry.status == "offered",
+            WaitlistEntry.offer_expires_at > now,
+        )
+        base_avail = departure.available_slots or 0
+    else:
+        offered_query = WaitlistEntry.query.filter(
+            WaitlistEntry.trek_id == trek.id,
+            WaitlistEntry.status == "offered",
+            WaitlistEntry.offer_expires_at > now,
+        )
+        base_avail = trek.available_slots or 0
+
     if for_user_id is not None:
         offered_query = offered_query.filter(WaitlistEntry.user_id != for_user_id)
 
     held_slots = sum(e.requested_slot_count for e in offered_query.all())
-    return max(0, (trek.available_slots or 0) - held_slots)
+    return max(0, base_avail - held_slots)
 
 
 def join_waitlist(user, trek: Trek, requested_slot_count: int = 1) -> WaitlistEntry:

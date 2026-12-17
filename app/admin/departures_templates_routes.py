@@ -1,0 +1,181 @@
+"""
+Tenant Admin & Staff routes for Repeatable Trek Departures and
+Curated / Paid / Custom Itinerary Templates (Milestone P20).
+"""
+
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+import uuid
+
+from flask import abort, flash, g, redirect, render_template, request, url_for
+from flask_login import current_user, login_required
+
+from app.admin import admin_bp
+from app.auth.decorators import requires_capability, role_required
+from app.extensions import db
+from app.models.itinerary_template import ItineraryTemplate
+from app.models.trek import Trek
+from app.services import departure_service, id_codec, itinerary_template_service
+
+
+def _resolve_trek_or_404(raw_id: str) -> Trek:
+    tid = id_codec.decode(raw_id)
+    if tid is None:
+        try:
+            tid = int(raw_id)
+        except (ValueError, TypeError):
+            abort(404)
+    return Trek.query.filter_by(id=tid, organization_id=g.organization.id).first_or_404()
+
+
+@admin_bp.route("/treks/<trek_ref>/departures", methods=["GET", "POST"])
+@login_required
+@role_required("admin", "staff")
+@requires_capability("treks.manage_assigned")
+def trek_departures(trek_ref: str):
+    trek = _resolve_trek_or_404(trek_ref)
+    if request.method == "POST":
+        batch_label = request.form.get("batch_label", "").strip()
+        start_str = request.form.get("start_date", "").strip()
+        end_str = request.form.get("end_date", "").strip()
+        slots_str = request.form.get("total_slots", "10").strip()
+        price_str = request.form.get("price_override", "").strip()
+        status = request.form.get("status", "open").strip()
+        try:
+            start_dt = datetime.fromisoformat(start_str)
+            if start_dt.tzinfo is None:
+                start_dt = start_dt.replace(tzinfo=timezone.utc)
+            end_dt = datetime.fromisoformat(end_str)
+            if end_dt.tzinfo is None:
+                end_dt = end_dt.replace(tzinfo=timezone.utc)
+            price_override = Decimal(price_str) if price_str else None
+            dep = departure_service.create_departure(
+                trek=trek,
+                batch_label=batch_label,
+                start_date=start_dt,
+                end_date=end_dt,
+                total_slots=int(slots_str or 10),
+                price_override=price_override,
+                status=status,
+            )
+            db.session.commit()
+            flash(f"Added departure '{dep.batch_label or dep.start_date.strftime('%Y-%m-%d')}'.", "success")
+            return redirect(url_for("admin.trek_departures", trek_ref=trek_ref))
+        except (ValueError, InvalidOperation) as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+
+    departures = departure_service.list_departures_for_trek(trek.id, g.organization.id)
+    reviews_summary = departure_service.get_trek_review_rollup(trek.id, g.organization.id)
+    layout = "shared/sidebar_admin.html" if current_user.role == "admin" else "shared/sidebar_staff.html"
+    return render_template(
+        "admin/trek_departures.html",
+        trek=trek,
+        trek_ref=trek_ref,
+        departures=departures,
+        reviews_summary=reviews_summary,
+        layout=layout,
+    )
+
+
+@admin_bp.route("/itinerary-templates", methods=["GET"])
+@login_required
+@role_required("admin", "staff")
+@requires_capability("itinerary.use_templates")
+def itinerary_templates_list():
+    library = itinerary_template_service.list_library_for_org(g.organization.id)
+    treks = Trek.query.filter_by(organization_id=g.organization.id).order_by(Trek.name.asc()).all()
+    from app.models.itinerary_template import CustomTemplateRequest
+    custom_requests = (
+        CustomTemplateRequest.query.filter_by(organization_id=g.organization.id)
+        .order_by(CustomTemplateRequest.created_at.desc())
+        .all()
+    )
+    layout = "shared/sidebar_admin.html" if current_user.role == "admin" else "shared/sidebar_staff.html"
+    return render_template(
+        "admin/itinerary_templates.html",
+        library=library,
+        treks=treks,
+        custom_requests=custom_requests,
+        layout=layout,
+    )
+
+
+@admin_bp.route("/itinerary-templates/<uuid:id>/apply", methods=["POST"])
+@login_required
+@role_required("admin", "staff")
+@requires_capability("itinerary.use_templates")
+def itinerary_template_apply(id: uuid.UUID):
+    tpl = ItineraryTemplate.query.filter(
+        ItineraryTemplate.id == id,
+        (ItineraryTemplate.organization_id == g.organization.id) | ItineraryTemplate.organization_id.is_(None),
+    ).first_or_404()
+    trek = _resolve_trek_or_404(request.form.get("trek_id", ""))
+    try:
+        days = itinerary_template_service.apply_template_to_trek(
+            trek=trek,
+            template=tpl,
+            org_id=g.organization.id,
+        )
+        db.session.commit()
+        flash(f"Copied {len(days)} itinerary days from '{tpl.title}' to '{trek.name}'.", "success")
+    except (PermissionError, ValueError) as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("admin.itinerary_templates_list"))
+
+
+@admin_bp.route("/itinerary-templates/<uuid:id>/purchase", methods=["POST"])
+@login_required
+@role_required("admin")
+@requires_capability("itinerary.use_templates")
+def itinerary_template_purchase(id: uuid.UUID):
+    tpl = ItineraryTemplate.query.filter(
+        ItineraryTemplate.id == id,
+        ItineraryTemplate.organization_id.is_(None),
+        ItineraryTemplate.is_published.is_(True),
+    ).first_or_404()
+    try:
+        purchase = itinerary_template_service.initiate_template_purchase(
+            org_id=g.organization.id,
+            template=tpl,
+            buyer_user_id=current_user.id,
+        )
+        # If sandbox/demo confirmation token provided, confirm immediately
+        pay_id = request.form.get("razorpay_payment_id", "").strip()
+        if pay_id:
+            itinerary_template_service.confirm_template_purchase(
+                purchase.razorpay_order_id, pay_id, g.organization.id
+            )
+            flash(f"Unlocked premium template '{tpl.title}'.", "success")
+        else:
+            flash(f"Purchase order {purchase.razorpay_order_id} created.", "info")
+        db.session.commit()
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("admin.itinerary_templates_list"))
+
+
+@admin_bp.route("/itinerary-templates/custom-request", methods=["POST"])
+@login_required
+@role_required("admin", "staff")
+@requires_capability("itinerary.use_templates")
+def itinerary_custom_request():
+    title = request.form.get("title", "").strip()
+    brief = request.form.get("brief", "").strip()
+    duration = request.form.get("duration_days", "5").strip()
+    try:
+        itinerary_template_service.submit_custom_request(
+            org_id=g.organization.id,
+            requester_user_id=current_user.id,
+            title=title,
+            brief=brief,
+            duration_days=int(duration or 5),
+        )
+        db.session.commit()
+        flash("Custom itinerary template request submitted to platform team.", "success")
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("admin.itinerary_templates_list"))

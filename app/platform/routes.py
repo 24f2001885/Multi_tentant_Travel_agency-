@@ -733,3 +733,59 @@ def platform_billing_account_update(org_id: uuid.UUID) -> Any:
     flash(f"Updated billing settings for '{org.name}'.", "success")
     return redirect(url_for("platform.platform_billing"))
 
+
+@platform_bp.route("/itinerary-templates", methods=["GET"])
+@platform_root_bp.route("/itinerary-templates", methods=["GET"])
+@platform_admin_required
+def platform_itinerary_templates() -> Any:
+    """Platform Admin view of curated itinerary library and tenant custom template requests."""
+    from app.models.itinerary_template import CustomTemplateRequest
+    from app.services import itinerary_template_service
+
+    admin = current_platform_admin()
+    with tenant_bypass():
+        itinerary_template_service.ensure_curated_templates()
+        custom_requests = CustomTemplateRequest.query.order_by(CustomTemplateRequest.created_at.desc()).all()
+    return render_template("platform/itinerary_templates.html", admin=admin, custom_requests=custom_requests)
+
+
+@platform_bp.route("/itinerary-templates/custom/<uuid:req_id>/quote", methods=["POST"])
+@platform_admin_required
+def platform_custom_template_quote(req_id: uuid.UUID) -> Any:
+    from decimal import Decimal, InvalidOperation
+    from app.models.itinerary_template import CustomTemplateRequest
+    from app.services import itinerary_template_service
+
+    with tenant_bypass():
+        req = CustomTemplateRequest.query.get_or_404(req_id)
+        try:
+            itinerary_template_service.quote_custom_request(req, Decimal(request.form.get("quoted_price", "0")))
+            db.session.commit()
+            flash("Custom template quote sent.", "success")
+        except (ValueError, InvalidOperation) as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+    return redirect(url_for("platform.platform_itinerary_templates"))
+
+
+@platform_bp.route("/itinerary-templates/custom/<uuid:req_id>/deliver", methods=["POST"])
+@platform_admin_required
+def platform_custom_template_deliver(req_id: uuid.UUID) -> Any:
+    from app.models.itinerary_template import CustomTemplateRequest
+    from app.services import itinerary_template_service
+
+    with tenant_bypass():
+        req = CustomTemplateRequest.query.get_or_404(req_id)
+        days_payload = [
+            {
+                "day_number": d,
+                "title": f"{req.title} — Day {d}",
+                "description": req.brief,
+            }
+            for d in range(1, max(1, int(req.duration_days or 1)) + 1)
+        ]
+        itinerary_template_service.deliver_custom_request(req, days_payload)
+        db.session.commit()
+    flash(f"Delivered custom template '{req.title}' to tenant library.", "success")
+    return redirect(url_for("platform.platform_itinerary_templates"))
+

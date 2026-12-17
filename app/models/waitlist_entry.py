@@ -17,6 +17,12 @@ class WaitlistEntry(TenantScopedMixin, db.Model):
 
     id = db.Column(sa.UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     trek_id = db.Column(db.Integer, db.ForeignKey("treks.id"), nullable=False, index=True)
+    departure_id = db.Column(
+        db.Uuid(as_uuid=True),
+        db.ForeignKey("trek_departures.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
     requested_slot_count = db.Column(db.Integer, nullable=False, default=1)
     status = db.Column(db.String(20), nullable=False, default="waiting")

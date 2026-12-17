@@ -1,0 +1,73 @@
+{% extends "shared/base.html" %}
+{% block title %}Departures — {{ trek.name }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+  <div class="row">
+    {% include layout %}
+    <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4 py-4">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+          <h2 class="mb-1">{{ trek.name }} — Departures &amp; Batches</h2>
+          <p class="text-muted mb-0">Parent plan reviews: {{ reviews_summary.count }} reviews (avg {{ reviews_summary.average_rating }} / 5).</p>
+        </div>
+      </div>
+
+      <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-bold">Schedule New Departure Batch</div>
+        <div class="card-body">
+          <form method="POST" action="{{ url_for('admin.trek_departures', trek_ref=trek_ref) }}" class="row g-3">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold">Batch Label</label>
+              <input type="text" name="batch_label" class="form-control" placeholder="January Summit Batch">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold">Start Date (ISO)</label>
+              <input type="date" name="start_date" class="form-control" required>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold">End Date (ISO)</label>
+              <input type="date" name="end_date" class="form-control" required>
+            </div>
+            <div class="col-md-1">
+              <label class="form-label small fw-semibold">Slots</label>
+              <input type="number" name="total_slots" class="form-control" value="12" min="1" required>
+            </div>
+            <div class="col-md-2">
+              <label class="form-label small fw-semibold">Price Override</label>
+              <input type="number" step="0.01" name="price_override" class="form-control" placeholder="Optional">
+            </div>
+            <div class="col-12 d-flex justify-content-end">
+              <button type="submit" class="btn btn-primary">Add Departure</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="card shadow-sm">
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+              <tr><th>Batch</th><th>Dates</th><th>Available / Total</th><th>Price</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+              {% for dep in departures %}
+              <tr>
+                <td class="fw-semibold">{{ dep.batch_label or 'Batch' }}</td>
+                <td class="small">{{ dep.start_date.strftime('%Y-%m-%d') }} &rarr; {{ dep.end_date.strftime('%Y-%m-%d') }}</td>
+                <td>{{ dep.available_slots }} / {{ dep.total_slots }}</td>
+                <td>₹{{ dep.effective_price }}</td>
+                <td><span class="badge bg-info text-dark text-uppercase">{{ dep.status }}</span></td>
+              </tr>
+              {% else %}
+              <tr><td colspan="5" class="text-center py-4 text-muted">No departures scheduled yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+{% endblock %}
