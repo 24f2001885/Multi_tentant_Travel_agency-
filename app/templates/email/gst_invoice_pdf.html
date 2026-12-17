@@ -80,10 +80,18 @@
   </style>
 </head>
 <body>
+  {% if brand_config is defined and brand_config.watermark_enabled and brand_config.apply_watermark_to_invoices %}
+  <div style="position:fixed; top:42%; left:28%; opacity:{{ brand_config.watermark_opacity }}; transform:rotate(-28deg); font-size:34px; font-weight:800; color:#64748b; z-index:-1;">
+    {{ org.name }}
+  </div>
+  {% endif %}
   <div class="header">
     <table style="width: 100%;">
       <tr>
         <td>
+          {% if invoice_logo_uri is defined and invoice_logo_uri %}
+            <img src="{{ invoice_logo_uri }}" alt="Logo" style="max-height:42px; margin-bottom:6px;"><br>
+          {% endif %}
           <div class="company-title">{{ org.name }}</div>
           <div>{{ org.contact_email or '' }} {% if org.contact_phone %} | {{ org.contact_phone }}{% endif %}</div>
           <div><strong>GSTIN:</strong> {{ org.gst_number }}</div>

@@ -7,6 +7,11 @@
     @page {
       size: A4;
       margin: 20mm 15mm 20mm 15mm;
+      @top-left {
+        content: "{{ org.name if org else 'TMA Platform' }}";
+        font-size: 8.5pt;
+        color: #718096;
+      }
       @bottom-right {
         content: "Page " counter(page) " of " counter(pages);
         font-size: 9pt;
@@ -17,6 +22,38 @@
         font-size: 9pt;
         color: #718096;
       }
+    }
+    .cover-page {
+      page-break-after: always;
+      padding: 40px 24px;
+      border: 1px solid #e2e8f0;
+      border-top: 6px solid #3182ce;
+      border-radius: 6px;
+      background: #f8fafc;
+    }
+    .pdf-watermark {
+      position: fixed;
+      z-index: -1;
+      pointer-events: none;
+      opacity: {{ brand_config.watermark_opacity if brand_config is defined else 0.12 }};
+      {% if brand_config is defined and brand_config.watermark_position == 'corner' %}
+      bottom: 24mm;
+      right: 16mm;
+      width: 140px;
+      {% elif brand_config is defined and brand_config.watermark_position == 'tiled' %}
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      {% else %}
+      top: 40%;
+      left: 25%;
+      width: 50%;
+      text-align: center;
+      transform: rotate(-28deg);
+      {% endif %}
+      font-size: 36pt;
+      font-weight: 800;
+      color: #64748b;
     }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -107,6 +144,23 @@
   </style>
 </head>
 <body>
+  {% if brand_config is defined and brand_config.watermark_enabled %}
+  <div class="pdf-watermark">
+    {% if watermark_uri %}
+      <img src="{{ watermark_uri }}" alt="Watermark" style="max-width:220px;">
+    {% else %}
+      {{ org.name if org else 'TMA' }}
+    {% endif %}
+  </div>
+  {% endif %}
+  <div class="cover-page">
+    {% if itinerary_logo_uri is defined and itinerary_logo_uri %}
+      <img src="{{ itinerary_logo_uri }}" alt="Logo" style="max-height:56px; margin-bottom:14px;">
+    {% endif %}
+    <div class="org-title">{{ org.name if org else 'TMA Platform' }} &middot; Expedition Brief</div>
+    <div class="trek-title">{{ trek.name }}</div>
+    <p style="color:#4a5568; margin-top:8px;">Prepared curated day-by-day expedition itinerary.</p>
+  </div>
   <div class="header">
     <div class="org-title">{{ org.name if org else 'TMA Platform' }}</div>
     <div class="trek-title">{{ trek.name }}</div>

@@ -190,6 +190,11 @@
                 </a>
             </li>
             <li>
+                <a href="{{ url_for('admin.branding_settings') }}" class="nav-link {% if 'branding' in request.endpoint %}active{% else %}text-white{% endif %}">
+                    Branding &amp; PDF
+                </a>
+            </li>
+            <li>
                 <a href="{{ url_for('admin.admin_backups') }}" class="nav-link d-flex align-items-center justify-content-between {% if 'backup' in request.endpoint %}active{% else %}text-white{% endif %}">
                     <span>Backups</span>
                     {% if current_org and not current_org.has_feature('backups') %}
