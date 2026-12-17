@@ -55,6 +55,12 @@ AVAILABLE_TENANT_FEATURES: Dict[str, Dict[str, str]] = {
         "category": "Operations",
         "description": "Configurable cancellation tiers and percentage refund rules.",
     },
+    "ads": {
+        "key": "ads",
+        "name": "Sponsored & House Ad Slots",
+        "category": "Marketing & Growth",
+        "description": "Optional house promos, sponsored treks, and consented ad slots on discovery pages.",
+    },
 }
 
 SUBSCRIPTION_TIERS: Dict[str, Dict[str, Any]] = {

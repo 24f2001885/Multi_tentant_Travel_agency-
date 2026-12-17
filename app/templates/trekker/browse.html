@@ -27,6 +27,10 @@
     </form>
   </div>
 
+  {% if ad_slots is defined and ad_slots.get('header') %}
+    {% with slots_list=ad_slots.get('header') %}{% include "shared/_ad_slot.html" %}{% endwith %}
+  {% endif %}
+
   <!-- Trek Card Grid -->
   <!-- 'row-cols-1' (mobile: 1 column), 'row-cols-md-2' (tablet: 2 columns), 'row-cols-lg-3' (desktop: 3 columns) -->
   <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">

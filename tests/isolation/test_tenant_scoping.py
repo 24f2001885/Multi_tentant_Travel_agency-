@@ -53,6 +53,7 @@ from app.models.itinerary_template import (
     TemplatePurchase,
 )
 from app.models.brand_asset import BrandAsset, PdfRenderJob, TenantBrandConfig
+from app.models.ad_slot import AdSlot
 from app.services.id_codec import encode
 from app.tenancy.scoping import TenantScopedMixin, tenant_bypass, tenant_context
 from werkzeug.security import generate_password_hash
@@ -597,6 +598,18 @@ def _make_pdf_render_job_row(org):
     return job
 
 
+def _make_ad_slot_row(org):
+    ad = AdSlot(
+        organization_id=org.id,
+        placement="in_feed",
+        source_type="house_promo",
+        title="Early Bird Trek Promo",
+    )
+    db.session.add(ad)
+    db.session.flush()
+    return ad
+
+
 MODEL_FACTORIES = {
     User: _make_user_row,
     Role: _make_role_row,
@@ -637,6 +650,7 @@ MODEL_FACTORIES = {
     BrandAsset: _make_brand_asset_row,
     TenantBrandConfig: _make_tenant_brand_config_row,
     PdfRenderJob: _make_pdf_render_job_row,
+    AdSlot: _make_ad_slot_row,
 }
 
 

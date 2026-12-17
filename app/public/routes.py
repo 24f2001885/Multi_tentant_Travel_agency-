@@ -29,22 +29,36 @@ def index():
     if current_user.is_authenticated:
         return redirect(_role_dashboard_url(current_user.role))
 
+    from flask import g
+    from app.services import ad_service
+
     featured_treks = trek_service.list_open_treks()[:6]
-    return render_template("trekker/landing.html", featured_treks=featured_treks)
+    org_id = g.organization.id if getattr(g, "organization", None) else None
+    photo_strip = ad_service.get_frontpage_photo_strip(org_id)
+    return render_template("trekker/landing.html", featured_treks=featured_treks, photo_strip=photo_strip)
 
 
 @public_bp.route("/treks")
 @public_bp.route("/browse")
 def browse():
     """Public discovery route to browse and filter open treks."""
+    from flask import g
+    from app.services import ad_service
+
     difficulty = request.args.get("difficulty")
     location = request.args.get("location")
     treks = trek_service.list_open_treks(difficulty=difficulty, location=location)
+    ad_slots = ad_service.get_slots_for_page(
+        org=getattr(g, "organization", None),
+        page_key="browse",
+        ad_consented=ad_service.has_ad_consent(request),
+    )
     return render_template(
         "trekker/browse.html",
         treks=treks,
         difficulty=difficulty,
         location=location,
+        ad_slots=ad_slots,
     )
 
 
@@ -63,6 +77,14 @@ def trek_detail(id: int):
     can_review, user_booking, review_reason = review_service.user_can_review_trek(current_user, trek)
     existing_user_review = review_service.get_user_trek_review(current_user, trek)
 
+    from flask import g
+    from app.services import ad_service
+
+    ad_slots = ad_service.get_slots_for_page(
+        org=getattr(g, "organization", None),
+        page_key="trek_detail",
+        ad_consented=ad_service.has_ad_consent(request),
+    )
     return render_template(
         "trekker/trek_detail.html",
         trek=trek,
@@ -75,6 +97,7 @@ def trek_detail(id: int):
         user_booking=user_booking,
         review_reason=review_reason,
         existing_user_review=existing_user_review,
+        ad_slots=ad_slots,
     )
 
 
