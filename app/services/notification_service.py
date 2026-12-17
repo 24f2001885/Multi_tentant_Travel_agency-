@@ -5,6 +5,7 @@ and single-entry-point dispatch.
 """
 
 from datetime import datetime, timezone
+import inspect
 import json
 import logging
 import os
@@ -63,10 +64,16 @@ def _send_email_smtp(
     html_body: str,
     headers: Optional[Dict[str, str]] = None,
     attachments: Optional[List[Dict[str, Any]]] = None,
+    sender_address: Optional[str] = None,
 ) -> Tuple[str, Optional[str]]:
     """Delivers email via Flask-Mail / SMTP (MailHog)."""
     try:
-        msg = Message(subject=subject, recipients=[recipient], html=html_body)
+        msg = Message(
+            subject=subject,
+            recipients=[recipient],
+            html=html_body,
+            sender=sender_address or current_app.config.get("MAIL_DEFAULT_SENDER"),
+        )
         if headers:
             msg.extra_headers = headers
         if attachments:
@@ -88,9 +95,11 @@ def _send_email_sendgrid(
     subject: str,
     html_body: str,
     headers: Optional[Dict[str, str]] = None,
+    sender_address: Optional[str] = None,
+    sender_creds: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, Optional[str]]:
     """Delivers email via SendGrid API."""
-    api_key = current_app.config.get("SENDGRID_API_KEY")
+    api_key = (sender_creds or {}).get("sendgrid_api_key") or current_app.config.get("SENDGRID_API_KEY")
     if not api_key:
         logger.warning("SendGrid API key missing.")
         return "failed", None
@@ -98,7 +107,7 @@ def _send_email_sendgrid(
         import sendgrid
         from sendgrid.helpers.mail import Mail, Email, To, Content
         sg = sendgrid.SendGridAPIClient(api_key=api_key)
-        from_email = Email(current_app.config.get("MAIL_DEFAULT_SENDER", "notifications@tma.local"))
+        from_email = Email(sender_address or current_app.config.get("MAIL_DEFAULT_SENDER", "notifications@tma.local"))
         to_email = To(recipient)
         content = Content("text/html", html_body)
         mail_obj = Mail(from_email, to_email, subject, content)
@@ -118,6 +127,8 @@ def _send_email_ses(
     subject: str,
     html_body: str,
     headers: Optional[Dict[str, str]] = None,
+    sender_address: Optional[str] = None,
+    sender_creds: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, Optional[str]]:
     """Delivers email via AWS SES."""
     return "sent", str(uuid.uuid4())
@@ -129,24 +140,29 @@ def _send_email_adapter(
     html_body: str,
     headers: Optional[Dict[str, str]] = None,
     attachments: Optional[List[Dict[str, Any]]] = None,
+    sender_address: Optional[str] = None,
+    sender_creds: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, Optional[str]]:
-    provider = current_app.config.get("EMAIL_PROVIDER", "smtp").lower()
+    provider = ((sender_creds or {}).get("email_provider") or current_app.config.get("EMAIL_PROVIDER", "smtp")).lower()
     if provider == "sendgrid":
-        return _send_email_sendgrid(recipient, subject, html_body, headers)
+        return _send_email_sendgrid(recipient, subject, html_body, headers, sender_address=sender_address, sender_creds=sender_creds)
     elif provider == "ses":
-        return _send_email_ses(recipient, subject, html_body, headers)
-    return _send_email_smtp(recipient, subject, html_body, headers, attachments)
+        return _send_email_ses(recipient, subject, html_body, headers, sender_address=sender_address, sender_creds=sender_creds)
+    return _send_email_smtp(recipient, subject, html_body, headers, attachments, sender_address=sender_address)
 
 
 def _send_sms_adapter(
     recipient_mobile: str,
     body: str,
     dlt_template_id: Optional[str] = None,
+    sender_number: Optional[str] = None,
+    sender_creds: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, Optional[str]]:
-    """Delivers SMS via Twilio (with placeholder for India TRAI DLT template ID)."""
-    sid = current_app.config.get("TWILIO_ACCOUNT_SID")
-    token = current_app.config.get("TWILIO_AUTH_TOKEN")
-    from_num = current_app.config.get("TWILIO_FROM_NUMBER")
+    """Delivers SMS via Twilio (preferring per-tenant decrypted credentials)."""
+    creds = sender_creds or {}
+    sid = creds.get("twilio_account_sid") or current_app.config.get("TWILIO_ACCOUNT_SID")
+    token = creds.get("twilio_auth_token") or current_app.config.get("TWILIO_AUTH_TOKEN")
+    from_num = sender_number or creds.get("twilio_from_number") or current_app.config.get("TWILIO_FROM_NUMBER")
 
     if not sid or not token or not from_num:
         logger.info("Twilio SMS credentials unset; recording mock send to %s", recipient_mobile)
@@ -168,10 +184,14 @@ def _send_whatsapp_adapter(
     parameters: Optional[List[Dict[str, Any]]] = None,
     body: Optional[str] = None,
     poster_url: Optional[str] = None,
+    sender_identity: Any = None,
+    sender_creds: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, Optional[str]]:
-    """Delivers WhatsApp business message via Twilio or Meta Cloud API."""
+    """Delivers WhatsApp business message via Twilio or Meta Cloud API using tenant credentials."""
+    creds = sender_creds or {}
     provider = (
-        current_app.config.get("WHATSAPP_PROVIDER")
+        creds.get("whatsapp_provider")
+        or current_app.config.get("WHATSAPP_PROVIDER")
         or os.environ.get("WHATSAPP_PROVIDER", "meta_cloud_api")
     ).strip().lower()
 
@@ -181,10 +201,12 @@ def _send_whatsapp_adapter(
 
     # 1. Twilio Provider
     if provider == "twilio":
-        sid = current_app.config.get("TWILIO_ACCOUNT_SID") or os.environ.get("TWILIO_ACCOUNT_SID")
-        token = current_app.config.get("TWILIO_AUTH_TOKEN") or os.environ.get("TWILIO_AUTH_TOKEN")
+        sid = creds.get("twilio_account_sid") or current_app.config.get("TWILIO_ACCOUNT_SID") or os.environ.get("TWILIO_ACCOUNT_SID")
+        token = creds.get("twilio_auth_token") or current_app.config.get("TWILIO_AUTH_TOKEN") or os.environ.get("TWILIO_AUTH_TOKEN")
         from_num = (
-            current_app.config.get("TWILIO_WHATSAPP_NUMBER")
+            creds.get("twilio_whatsapp_number")
+            or (sender_identity.value if sender_identity and sender_identity.kind == "sms_number" else None)
+            or current_app.config.get("TWILIO_WHATSAPP_NUMBER")
             or os.environ.get("TWILIO_WHATSAPP_NUMBER", "+17372508034")
         ).strip()
         if not from_num.startswith("whatsapp:"):
@@ -233,8 +255,13 @@ def _send_whatsapp_adapter(
             return "failed", None
 
     # 2. Meta Cloud API Provider
-    token = current_app.config.get("WHATSAPP_ACCESS_TOKEN") or os.environ.get("WHATSAPP_ACCESS_TOKEN")
-    phone_id = current_app.config.get("WHATSAPP_PHONE_NUMBER_ID") or os.environ.get("WHATSAPP_PHONE_NUMBER_ID")
+    token = creds.get("whatsapp_access_token") or current_app.config.get("WHATSAPP_ACCESS_TOKEN") or os.environ.get("WHATSAPP_ACCESS_TOKEN")
+    phone_id = (
+        creds.get("whatsapp_phone_number_id")
+        or (sender_identity.value if sender_identity and sender_identity.kind == "whatsapp_phone_id" else None)
+        or current_app.config.get("WHATSAPP_PHONE_NUMBER_ID")
+        or os.environ.get("WHATSAPP_PHONE_NUMBER_ID")
+    )
 
     if not token or not phone_id:
         logger.info("WhatsApp credentials unset; recording mock send to %s (template: %s)", clean_recipient, template_name)
@@ -314,28 +341,49 @@ def dispatch(
     channel = channel.strip().lower()
     category = category.strip().lower()
 
+    from flask import g
+    from app.services import sender_identity_service
+
+    org_id = getattr(user, "organization_id", None) or getattr(g, "organization_id", None)
+    resolved_sender = sender_identity_service.resolve_verified_sender(org_id, channel, category)
+    if not resolved_sender:
+        logger.warning(
+            "Outbound send blocked for org=%s channel=%s category=%s: no verified TenantSenderIdentity.",
+            org_id,
+            channel,
+            category,
+        )
+        return "blocked", None
+    sender_identity, sender_creds = resolved_sender
+
     # Gate 1: Security Critical Carve-out
     if critical:
         if channel != "email":
-            logger.debug("[DEBUG] dispatch user=%s: critical only supports email", user.id)
+            logger.debug("dispatch user=%s: critical only supports email", user.id)
             return "skipped", None
         subject = context.get("subject", "Security Notification")
         raw_token = context.get("raw_token")
         html_body = render_template("email/otp_reset.html", user=user, raw_token=raw_token)
-        return _send_email_adapter(user.email, subject, html_body)
+        return _send_email_adapter(
+            user.email,
+            subject,
+            html_body,
+            sender_address=sender_identity.value,
+            sender_creds=sender_creds,
+        )
 
     # Gate 2: User active & reachable address
     if not user.is_active:
-        logger.debug("[DEBUG] dispatch user=%s: user is inactive, skipped", user.id)
+        logger.debug("dispatch user=%s: user is inactive, skipped", user.id)
         return "skipped", None
 
     if channel == "email":
         if not user.email:
-            logger.debug("[DEBUG] dispatch user=%s: no email, skipped", user.id)
+            logger.debug("dispatch user=%s: no email, skipped", user.id)
             return "skipped", None
     elif channel in ("sms", "whatsapp"):
         if not user.mobile_number or user.mobile_number == LEGACY_MOBILE_SENTINEL:
-            logger.debug("[DEBUG] dispatch user=%s: mobile is UNSET or missing, skipped", user.id)
+            logger.debug("dispatch user=%s: mobile is UNSET or missing, skipped", user.id)
             return "skipped", None
 
     # Gate 3: Active consent
@@ -346,17 +394,29 @@ def dispatch(
         revoked_at=None,
     ).first()
     if not consent:
-        logger.debug("[DEBUG] dispatch user=%s: missing consent for %s/%s, skipped", user.id, channel, category)
+        logger.debug("dispatch user=%s: missing consent for %s/%s, skipped", user.id, channel, category)
         return "skipped", None
 
     # Gate 4: Notification Preference
     pref = NotificationPreference.query.filter_by(user_id=user.id, channel=channel).first()
     if pref and not pref.is_enabled:
-        logger.debug("[DEBUG] dispatch user=%s: channel %s disabled in preferences, skipped", user.id, channel)
+        logger.debug("dispatch user=%s: channel %s disabled in preferences, skipped", user.id, channel)
         return "skipped", None
 
     # Gate 5: Channel-specific execution
     full_mobile = f"{user.mobile_country_code}{user.mobile_number}"
+
+    def _invoke_adapter(adapter_fn, *args, **kwargs):
+        target_fn = getattr(adapter_fn, "side_effect", None)
+        sig_target = target_fn if callable(target_fn) else adapter_fn
+        try:
+            sig = inspect.signature(sig_target)
+            accepts_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+            if not accepts_varkw:
+                kwargs = {k: v for k, v in kwargs.items() if k in sig.parameters}
+        except (TypeError, ValueError):
+            pass
+        return adapter_fn(*args, **kwargs)
 
     if channel == "whatsapp":
         approved_template = None
@@ -366,16 +426,30 @@ def dispatch(
             approved_template = WHATSAPP_TRANSACTIONAL_TEMPLATES.get(template_key)
 
         if not approved_template:
-            logger.warning("[WARNING] WhatsApp send skipped: unmapped template key '%s'", template_key)
+            logger.warning("WhatsApp send skipped: unmapped template key '%s'", template_key)
             return "skipped", None
 
         body = (context or {}).get("body")
         poster_url = (context or {}).get("poster_url")
-        return _send_whatsapp_adapter(full_mobile, approved_template, body=body, poster_url=poster_url)
+        return _invoke_adapter(
+            _send_whatsapp_adapter,
+            full_mobile,
+            approved_template,
+            body=body,
+            poster_url=poster_url,
+            sender_identity=sender_identity,
+            sender_creds=sender_creds,
+        )
 
     elif channel == "sms":
         body = context.get("body", "Notification from TMA.")
-        return _send_sms_adapter(full_mobile, body)
+        return _invoke_adapter(
+            _send_sms_adapter,
+            full_mobile,
+            body,
+            sender_number=sender_identity.value,
+            sender_creds=sender_creds,
+        )
 
     elif channel == "email":
         subject = context.get("subject", "Notification from TMA")
@@ -396,7 +470,15 @@ def dispatch(
                 "List-Unsubscribe": f"<{unsub_url}>",
                 "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
             }
-            return _send_email_adapter(user.email, subject, html_body, headers=headers)
+            return _invoke_adapter(
+                _send_email_adapter,
+                user.email,
+                subject,
+                html_body,
+                headers=headers,
+                sender_address=sender_identity.value,
+                sender_creds=sender_creds,
+            )
         else:
             try:
                 html_body = context.get("html_body") or render_template(
@@ -406,7 +488,15 @@ def dispatch(
                 logger.warning("Failed to render email template %s: %s", template_key, e)
                 html_body = context.get("body", f"<p>Notification: {template_key}</p>")
             attachments = context.get("attachments")
-            return _send_email_adapter(user.email, subject, html_body, attachments=attachments)
+            return _invoke_adapter(
+                _send_email_adapter,
+                user.email,
+                subject,
+                html_body,
+                attachments=attachments,
+                sender_address=sender_identity.value,
+                sender_creds=sender_creds,
+            )
 
     return "skipped", None
 

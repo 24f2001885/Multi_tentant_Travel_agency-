@@ -37,6 +37,7 @@ from app.models.notification_preference import NotificationPreference
 from app.models.message_campaign import MessageCampaign
 from app.models.message_campaign_recipient import MessageCampaignRecipient
 from app.models.ticket_message import TicketMessage
+from app.models.tenant_sender_identity import TenantSenderIdentity
 from app.services.id_codec import encode
 from app.tenancy.scoping import TenantScopedMixin, tenant_bypass, tenant_context
 from werkzeug.security import generate_password_hash
@@ -406,6 +407,19 @@ def _make_ticket_message_row(org):
     return tm
 
 
+def _make_tenant_sender_identity_row(org):
+    si = TenantSenderIdentity(
+        organization_id=org.id,
+        channel="email",
+        kind="email_from",
+        value=f"sender_{uuid.uuid4().hex[:8]}@example.com",
+        status="pending",
+    )
+    db.session.add(si)
+    db.session.flush()
+    return si
+
+
 MODEL_FACTORIES = {
     User: _make_user_row,
     Role: _make_role_row,
@@ -432,6 +446,7 @@ MODEL_FACTORIES = {
     MessageCampaign: _make_message_campaign_row,
     MessageCampaignRecipient: _make_message_campaign_recipient_row,
     TicketMessage: _make_ticket_message_row,
+    TenantSenderIdentity: _make_tenant_sender_identity_row,
 }
 
 

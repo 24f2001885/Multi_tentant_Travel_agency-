@@ -1,0 +1,77 @@
+{% extends "platform/base_platform.html" %}
+{% block title %}Sender Identities — TMA Platform{% endblock %}
+
+{% block content %}
+<div class="mb-4">
+  <h2 class="fw-bold mb-1">Tenant Sender Identities</h2>
+  <p class="text-muted mb-0">Verify ownership, edit, revoke, or reassign per-tenant email, SMS, and WhatsApp senders. All actions are meta-audited.</p>
+</div>
+
+<div class="card shadow-sm border-0">
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">Organization</th>
+            <th>Channel / Kind</th>
+            <th>Value</th>
+            <th>Status</th>
+            <th class="text-end pe-3">Governance Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for ident in identities %}
+            <tr>
+              <td class="ps-3 fw-semibold">{{ ident.organization.name if ident.organization else ident.organization_id }}</td>
+              <td>
+                <span class="badge bg-light text-dark border text-uppercase">{{ ident.channel }}</span>
+                <div class="small text-muted">{{ ident.kind }}</div>
+              </td>
+              <td><code>{{ ident.value }}</code></td>
+              <td>
+                {% if ident.status == 'verified' %}
+                  <span class="badge bg-success-subtle text-success">Verified</span>
+                {% elif ident.status == 'pending' %}
+                  <span class="badge bg-warning-subtle text-warning">Pending</span>
+                {% else %}
+                  <span class="badge bg-danger-subtle text-danger">Revoked</span>
+                {% endif %}
+              </td>
+              <td class="text-end pe-3">
+                <div class="d-inline-flex gap-1 flex-wrap justify-content-end">
+                  {% if ident.status != 'verified' %}
+                    <form method="POST" action="{{ url_for('platform.sender_identity_verify', id=ident.id) }}" class="d-inline">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button type="submit" class="btn btn-sm btn-success">Verify</button>
+                    </form>
+                  {% endif %}
+                  {% if ident.status != 'revoked' %}
+                    <form method="POST" action="{{ url_for('platform.sender_identity_revoke', id=ident.id) }}" class="d-inline">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button type="submit" class="btn btn-sm btn-outline-danger">Revoke</button>
+                    </form>
+                  {% endif %}
+                  <form method="POST" action="{{ url_for('platform.sender_identity_reassign', id=ident.id) }}" class="d-inline-flex gap-1">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <select name="target_organization_id" class="form-select form-select-sm" style="width: 140px;">
+                      {% for o in orgs %}
+                        <option value="{{ o.id }}" {% if o.id == ident.organization_id %}selected{% endif %}>{{ o.name }}</option>
+                      {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">Reassign</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="5" class="text-center py-4 text-muted">No tenant sender identities registered yet.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

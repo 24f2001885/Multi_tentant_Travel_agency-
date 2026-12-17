@@ -477,3 +477,91 @@ def audit_logs() -> Any:
         logs = PlatformAccessLog.query.order_by(PlatformAccessLog.created_at.desc()).limit(100).all()
     return render_template("platform/audit_logs.html", admin=admin, logs=logs)
 
+
+@platform_bp.route("/sender-identities", methods=["GET"])
+@platform_root_bp.route("/sender-identities", methods=["GET"])
+@platform_admin_required
+def sender_identities() -> Any:
+    """Platform Admin control plane for reviewing, verifying, editing, revoking, and reassigning sender identities."""
+    from app.models.tenant_sender_identity import TenantSenderIdentity
+    admin = current_platform_admin()
+    with tenant_bypass():
+        identities = TenantSenderIdentity.query.order_by(TenantSenderIdentity.created_at.desc()).all()
+        orgs = Organization.query.order_by(Organization.name.asc()).all()
+    return render_template("platform/sender_identities.html", admin=admin, identities=identities, orgs=orgs)
+
+
+@platform_bp.route("/sender-identities/<uuid:id>/verify", methods=["POST"])
+@platform_admin_required
+def sender_identity_verify(id: uuid.UUID) -> Any:
+    from app.models.tenant_sender_identity import TenantSenderIdentity
+    from app.services import sender_identity_service
+    admin = current_platform_admin()
+    with tenant_bypass():
+        ident = TenantSenderIdentity.query.get_or_404(id)
+        notes = request.form.get("notes", "").strip() or None
+        sender_identity_service.platform_verify_identity(ident, admin, notes=notes)
+        db.session.commit()
+    flash(f"Sender identity '{ident.value}' verified.", "success")
+    return redirect(url_for("platform.sender_identities"))
+
+
+@platform_bp.route("/sender-identities/<uuid:id>/revoke", methods=["POST"])
+@platform_admin_required
+def sender_identity_revoke(id: uuid.UUID) -> Any:
+    from app.models.tenant_sender_identity import TenantSenderIdentity
+    from app.services import sender_identity_service
+    admin = current_platform_admin()
+    with tenant_bypass():
+        ident = TenantSenderIdentity.query.get_or_404(id)
+        reason = request.form.get("reason", "").strip() or None
+        sender_identity_service.platform_revoke_identity(ident, admin, reason=reason)
+        db.session.commit()
+    flash(f"Sender identity '{ident.value}' revoked.", "warning")
+    return redirect(url_for("platform.sender_identities"))
+
+
+@platform_bp.route("/sender-identities/<uuid:id>/edit", methods=["POST"])
+@platform_admin_required
+def sender_identity_edit(id: uuid.UUID) -> Any:
+    from app.models.tenant_sender_identity import TenantSenderIdentity
+    from app.services import sender_identity_service
+    admin = current_platform_admin()
+    with tenant_bypass():
+        ident = TenantSenderIdentity.query.get_or_404(id)
+        try:
+            sender_identity_service.platform_edit_identity(
+                ident,
+                admin,
+                value=request.form.get("value"),
+                kind=request.form.get("kind"),
+            )
+            db.session.commit()
+            flash("Sender identity updated.", "success")
+        except sender_identity_service.SenderIdentityError as err:
+            db.session.rollback()
+            flash(str(err), "danger")
+    return redirect(url_for("platform.sender_identities"))
+
+
+@platform_bp.route("/sender-identities/<uuid:id>/reassign", methods=["POST"])
+@platform_admin_required
+def sender_identity_reassign(id: uuid.UUID) -> Any:
+    from app.models.tenant_sender_identity import TenantSenderIdentity
+    from app.services import sender_identity_service
+    admin = current_platform_admin()
+    target_org_str = request.form.get("target_organization_id", "").strip()
+    try:
+        target_org_id = uuid.UUID(target_org_str)
+    except (ValueError, TypeError):
+        flash("Invalid target organization.", "danger")
+        return redirect(url_for("platform.sender_identities"))
+
+    with tenant_bypass():
+        ident = TenantSenderIdentity.query.get_or_404(id)
+        target_org = Organization.query.get_or_404(target_org_id)
+        sender_identity_service.platform_reassign_identity(ident, admin, target_org.id)
+        db.session.commit()
+    flash(f"Sender identity reassigned to '{target_org.name}'.", "success")
+    return redirect(url_for("platform.sender_identities"))
+

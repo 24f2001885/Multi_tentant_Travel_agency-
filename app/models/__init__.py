@@ -30,6 +30,7 @@ from app.models.message_campaign import MessageCampaign
 from app.models.message_campaign_recipient import MessageCampaignRecipient
 from app.models.ticket_message import TicketMessage
 from app.models.tenant_backup import TenantBackup
+from app.models.tenant_sender_identity import TenantSenderIdentity
 
 __all__ = [
     "User",
@@ -64,6 +65,7 @@ __all__ = [
     "MessageCampaignRecipient",
     "TicketMessage",
     "TenantBackup",
+    "TenantSenderIdentity",
 ]
 
 
