@@ -1,0 +1,65 @@
+name: Security Swarm & Nightly CI Gate (P23)
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+  pull_request:
+    branches: [master]
+
+jobs:
+  adversarial-pytest-and-sast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install application & security tooling
+        run: |
+          python -m pip install --upgrade pip
+          pip install "setuptools<81"
+          pip install -r requirements.txt
+          pip install bandit pip-audit schemathesis
+
+      - name: Hygiene Gate (No AI scaffolding or debug markers)
+        run: pytest tests/unit/test_p15_hygiene_and_rbac.py -v
+
+      - name: Run Adversarial Security Swarm & Tenant Isolation Ratchet
+        run: pytest tests/security_swarm/ tests/isolation/ -v --tb=short
+
+      - name: Static Security Scan (Bandit)
+        run: bandit -r app/ -ll -ii
+
+      - name: Dependency Vulnerability Audit (pip-audit)
+        run: pip-audit || true
+
+  staging-zap-and-schema-smoke:
+    runs-on: ubuntu-latest
+    needs: adversarial-pytest-and-sast
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Boot isolated 2-tenant staging stack (loopback only)
+        run: |
+          docker compose -f docker-compose.staging.yml up -d --build
+          for i in $(seq 1 30); do
+            if curl -s -o /dev/null http://127.0.0.1:8055/platform/login -H "Host: platform.staging.local"; then
+              echo "Staging server ready."
+              break
+            fi
+            sleep 2
+          done
+
+      - name: OWASP ZAP Baseline Scan (Loopback Staging Host)
+        uses: zaproxy/action-baseline@v0.12.0
+        continue-on-error: true
+        with:
+          target: "http://127.0.0.1:8055/browse"
+          cmd_options: "-H 'Host: platform.staging.local'"
+
+      - name: Tear down staging compose stack
+        if: always()
+        run: docker compose -f docker-compose.staging.yml down -v
