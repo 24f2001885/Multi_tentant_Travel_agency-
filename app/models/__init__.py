@@ -41,6 +41,12 @@ from app.models.billing import (
     TenantBillingAccount,
     UsageEvent,
 )
+from app.models.trek_departure import TrekDeparture
+from app.models.itinerary_template import (
+    CustomTemplateRequest,
+    ItineraryTemplate,
+    TemplatePurchase,
+)
 
 __all__ = [
     "User",
@@ -86,6 +92,10 @@ __all__ = [
     "TenantApiKey",
     "UsageEvent",
     "DailyUsageRollup",
+    "TrekDeparture",
+    "ItineraryTemplate",
+    "TemplatePurchase",
+    "CustomTemplateRequest",
 ]
 
 

@@ -46,6 +46,12 @@ from app.models.billing import (
     TenantBillingAccount,
     UsageEvent,
 )
+from app.models.trek_departure import TrekDeparture
+from app.models.itinerary_template import (
+    CustomTemplateRequest,
+    ItineraryTemplate,
+    TemplatePurchase,
+)
 from app.services.id_codec import encode
 from app.tenancy.scoping import TenantScopedMixin, tenant_bypass, tenant_context
 from werkzeug.security import generate_password_hash
@@ -510,6 +516,58 @@ def _make_daily_usage_rollup_row(org):
     return r
 
 
+def _make_trek_departure_row(org):
+    t = _make_trek_row(org)
+    dep = TrekDeparture(
+        organization_id=org.id,
+        trek_id=t.id,
+        batch_label="Autumn Batch",
+        start_date=t.start_date,
+        end_date=t.end_date,
+        total_slots=10,
+        available_slots=10,
+        status="open",
+    )
+    db.session.add(dep)
+    db.session.flush()
+    return dep
+
+
+def _make_template_purchase_row(org):
+    tpl = ItineraryTemplate(
+        title=f"Template {uuid.uuid4().hex[:6]}",
+        slug=f"tpl-{uuid.uuid4().hex[:6]}",
+        category="high_altitude",
+        duration_days=5,
+        days_payload=[],
+        is_premium=True,
+        price=999,
+    )
+    db.session.add(tpl)
+    db.session.flush()
+    tp = TemplatePurchase(
+        organization_id=org.id,
+        template_id=tpl.id,
+        amount=999,
+        status="paid",
+    )
+    db.session.add(tp)
+    db.session.flush()
+    return tp
+
+
+def _make_custom_template_request_row(org):
+    req = CustomTemplateRequest(
+        organization_id=org.id,
+        title="Custom Expedition Brief",
+        brief="7-day alpine route with acclimatization day.",
+        duration_days=7,
+    )
+    db.session.add(req)
+    db.session.flush()
+    return req
+
+
 MODEL_FACTORIES = {
     User: _make_user_row,
     Role: _make_role_row,
@@ -544,6 +602,9 @@ MODEL_FACTORIES = {
     TenantApiKey: _make_tenant_api_key_row,
     UsageEvent: _make_usage_event_row,
     DailyUsageRollup: _make_daily_usage_rollup_row,
+    TrekDeparture: _make_trek_departure_row,
+    TemplatePurchase: _make_template_purchase_row,
+    CustomTemplateRequest: _make_custom_template_request_row,
 }
 
 

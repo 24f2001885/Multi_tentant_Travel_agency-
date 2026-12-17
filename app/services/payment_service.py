@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import logging
 import os
-from typing import Optional
+from typing import Any, Optional
 import uuid
 
 from flask import current_app, g
@@ -44,14 +44,24 @@ def _client() -> razorpay.Client:
     )
 
 
-def _decrement_slots(trek: Trek, n: int) -> None:
-    """Safely decrements available slots on a trek."""
-    trek.available_slots = max(0, (trek.available_slots or 0) - n)
+def _decrement_slots(trek: Trek, n: int, departure: Optional[Any] = None) -> None:
+    """Safely decrements available slots on departure (and syncs parent trek)."""
+    if departure is not None:
+        departure.available_slots = max(0, (departure.available_slots or 0) - n)
+        from app.services import departure_service
+        departure_service.sync_trek_aggregate_slots(trek)
+    else:
+        trek.available_slots = max(0, (trek.available_slots or 0) - n)
 
 
-def _increment_slots(trek: Trek, n: int) -> None:
-    """Safely increments available slots on a trek up to total_slots."""
-    trek.available_slots = min(trek.total_slots, (trek.available_slots or 0) + n)
+def _increment_slots(trek: Trek, n: int, departure: Optional[Any] = None) -> None:
+    """Safely increments available slots up to total_slots on departure (and syncs parent trek)."""
+    if departure is not None:
+        departure.available_slots = min(departure.total_slots, (departure.available_slots or 0) + n)
+        from app.services import departure_service
+        departure_service.sync_trek_aggregate_slots(trek)
+    else:
+        trek.available_slots = min(trek.total_slots, (trek.available_slots or 0) + n)
 
 
 def route_settlement_enabled(org: Optional[Organization]) -> bool:
@@ -191,10 +201,15 @@ def confirm_payment(
     if not booking:
         raise ValueError(f"Booking {payment.booking_id} not found for payment {payment.id}")
 
-    # Row-lock the specific trek
+    # Row-lock the specific trek & departure (if attached)
     trek = Trek.query.with_for_update().filter_by(id=booking.trek_id).first()
     if not trek:
         raise ValueError(f"Trek {booking.trek_id} not found for booking {booking.id}")
+
+    departure = None
+    if getattr(booking, "departure_id", None):
+        from app.models.trek_departure import TrekDeparture
+        departure = TrekDeparture.query.with_for_update().filter_by(id=booking.departure_id).first()
 
     current_org = getattr(g, "organization_id", None)
     if current_org and trek.organization_id != current_org:
@@ -205,9 +220,10 @@ def confirm_payment(
     slot_count = booking.slot_count or 1
 
     if gateway_status == "success":
-        if trek.status == "open" and trek.available_slots >= slot_count:
+        dep_ok = (departure is None) or (departure.status == "open" and departure.available_slots >= slot_count)
+        if trek.status == "open" and trek.available_slots >= slot_count and dep_ok:
             # Winner path: claim slots atomically
-            _decrement_slots(trek, slot_count)
+            _decrement_slots(trek, slot_count, departure=departure)
             booking.status = "booked"
             booking.payment_status = "paid"
             if not booking.total_price and payment.amount:
@@ -399,13 +415,19 @@ def confirm_manual_booking(booking: Booking, signer) -> Booking:
     if not trek or trek.status != "open":
         raise SlotUnavailableError("Trek is not currently open for bookings.")
 
+    departure = None
+    if getattr(booking, "departure_id", None):
+        from app.models.trek_departure import TrekDeparture
+        departure = TrekDeparture.query.with_for_update().filter_by(id=booking.departure_id).first()
+
     slot_count = booking.slot_count or 1
-    if trek.available_slots < slot_count:
+    avail = departure.available_slots if departure is not None else trek.available_slots
+    if avail < slot_count:
         raise SlotUnavailableError(
-            f"Insufficient slots remaining ({trek.available_slots} available, {slot_count} requested)."
+            f"Insufficient slots remaining ({avail} available, {slot_count} requested)."
         )
 
-    _decrement_slots(trek, slot_count)
+    _decrement_slots(trek, slot_count, departure=departure)
     booking.status = "booked"
     booking.payment_status = "paid"
     booking.manual_sign_off_by = signer.id
@@ -491,7 +513,11 @@ def cancel_booking(
         booking.payment_status = "paid"  # 0% refund keeps paid status
 
     if trek:
-        _increment_slots(trek, slot_count)
+        dep = None
+        if getattr(booking, "departure_id", None):
+            from app.models.trek_departure import TrekDeparture
+            dep = TrekDeparture.query.with_for_update().filter_by(id=booking.departure_id).first()
+        _increment_slots(trek, slot_count, departure=dep)
 
     db.session.commit()
 

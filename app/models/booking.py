@@ -17,6 +17,12 @@ class Booking(TenantScopedMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
     trek_id = db.Column(db.Integer, db.ForeignKey("treks.id"), nullable=True, index=True)
+    departure_id = db.Column(
+        db.Uuid(as_uuid=True),
+        db.ForeignKey("trek_departures.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     booking_date = db.Column(
         db.DateTime(timezone=True),
         nullable=False,
@@ -103,6 +109,7 @@ class Booking(TenantScopedMixin, db.Model):
             "ix_unique_active_booking",
             "user_id",
             "trek_id",
+            "departure_id",
             unique=True,
             sqlite_where=text("status IN ('pending','booked','confirmed')"),
             postgresql_where=text("status IN ('pending','booked','confirmed')"),
