@@ -213,7 +213,7 @@ def update_campaign(
         if len(provider_template_name) > 100:
             raise ValueError("Provider template name cannot exceed 100 characters.")
         from app.services import template_service
-        template_service.ensure_approved_whatsapp_template(org.id, provider_template_name)
+        template_service.ensure_approved_whatsapp_template(campaign.organization_id, provider_template_name)
     else:
         provider_template_name = None
 

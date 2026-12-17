@@ -47,27 +47,43 @@ def upgrade():
     op.create_index("ix_trek_departures_org", "trek_departures", ["organization_id"])
     op.create_index("ix_trek_departures_trek", "trek_departures", ["trek_id"])
 
+    is_pg = op.get_bind().dialect.name == "postgresql"
+
     op.add_column(
         "bookings",
-        sa.Column(
-            "departure_id",
-            sa.Uuid(as_uuid=True),
-            sa.ForeignKey("trek_departures.id", ondelete="SET NULL"),
-            nullable=True,
-        ),
+        sa.Column("departure_id", sa.Uuid(as_uuid=True), nullable=True),
     )
     op.create_index("ix_bookings_departure", "bookings", ["departure_id"])
+    if is_pg:
+        op.create_foreign_key(
+            "fk_bookings_departure_id",
+            "bookings",
+            "trek_departures",
+            ["departure_id"],
+            ["id"],
+            ondelete="SET NULL",
+        )
+    op.execute("DROP INDEX IF EXISTS ix_unique_active_booking")
+    op.execute(
+        "CREATE UNIQUE INDEX ix_unique_active_booking "
+        "ON bookings (user_id, trek_id, departure_id) "
+        "WHERE status IN ('pending','booked','confirmed')"
+    )
 
     op.add_column(
         "waitlist_entries",
-        sa.Column(
-            "departure_id",
-            sa.Uuid(as_uuid=True),
-            sa.ForeignKey("trek_departures.id", ondelete="SET NULL"),
-            nullable=True,
-        ),
+        sa.Column("departure_id", sa.Uuid(as_uuid=True), nullable=True),
     )
     op.create_index("ix_waitlist_departure", "waitlist_entries", ["departure_id"])
+    if is_pg:
+        op.create_foreign_key(
+            "fk_waitlist_departure_id",
+            "waitlist_entries",
+            "trek_departures",
+            ["departure_id"],
+            ["id"],
+            ondelete="SET NULL",
+        )
 
     op.create_table(
         "itinerary_templates",
@@ -157,11 +173,22 @@ def upgrade():
 
 
 def downgrade():
+    is_pg = op.get_bind().dialect.name == "postgresql"
     op.drop_table("custom_template_requests")
     op.drop_table("template_purchases")
     op.drop_table("itinerary_templates")
+    if is_pg:
+        op.drop_constraint("fk_waitlist_departure_id", "waitlist_entries", type_="foreignkey")
     op.drop_index("ix_waitlist_departure", table_name="waitlist_entries")
     op.drop_column("waitlist_entries", "departure_id")
+    op.execute("DROP INDEX IF EXISTS ix_unique_active_booking")
+    op.execute(
+        "CREATE UNIQUE INDEX ix_unique_active_booking "
+        "ON bookings (user_id, trek_id) "
+        "WHERE status IN ('pending','booked')"
+    )
+    if is_pg:
+        op.drop_constraint("fk_bookings_departure_id", "bookings", type_="foreignkey")
     op.drop_index("ix_bookings_departure", table_name="bookings")
     op.drop_column("bookings", "departure_id")
     op.drop_index("ix_trek_departures_trek", table_name="trek_departures")
