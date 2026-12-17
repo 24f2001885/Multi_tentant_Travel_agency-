@@ -13,3 +13,4 @@ from app.admin import manual_booking_routes  # noqa: E402,F401
 from app.admin import campaigns_routes  # noqa: E402,F401
 from app.admin import sender_identity_routes  # noqa: E402,F401
 from app.admin import template_policy_routes  # noqa: E402,F401
+from app.admin import messages_routes  # noqa: E402,F401

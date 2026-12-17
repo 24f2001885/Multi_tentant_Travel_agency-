@@ -1,0 +1,58 @@
+{% extends "platform/base_platform.html" %}
+{% block title %}Platform Messages Sent — TMA Control Plane{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div>
+    <h2 class="mb-1">Platform-Wide Messages Sent</h2>
+    <p class="text-muted mb-0">Cross-tenant outbound ledger by day, channel, and category.</p>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-4"><div class="card shadow-sm p-3"><div class="small text-muted">Total Logged</div><div class="h4 mb-0">{{ summary.total }}</div></div></div>
+  <div class="col-md-4"><div class="card shadow-sm p-3"><div class="small text-muted">Email / SMS / WA</div><div class="fw-bold">{{ summary.by_channel.get('email', 0) }} / {{ summary.by_channel.get('sms', 0) }} / {{ summary.by_channel.get('whatsapp', 0) }}</div></div></div>
+  <div class="col-md-4"><div class="card shadow-sm p-3"><div class="small text-muted">Failed / Dead-Letter</div><div class="fw-bold text-danger">{{ summary.by_status.get('failed', 0) }} / {{ summary.by_status.get('dead_letter', 0) }}</div></div></div>
+</div>
+
+<ul class="nav nav-tabs mb-3">
+  {% for key, label in subtabs %}
+  <li class="nav-item">
+    <a class="nav-link {{ 'active' if active_tab == key else '' }}" href="{{ url_for('platform.platform_messages', category=key) }}">{{ label }}</a>
+  </li>
+  {% endfor %}
+</ul>
+
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light">
+        <tr>
+          <th>Time</th>
+          <th>Tenant</th>
+          <th>Channel</th>
+          <th>Category</th>
+          <th>Recipient</th>
+          <th>Status</th>
+          <th>Attempts</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in logs %}
+        <tr>
+          <td class="small text-muted">{{ row.created_at.strftime('%Y-%m-%d %H:%M') if row.created_at else '' }}</td>
+          <td class="small">{{ row.organization.name if row.organization else row.organization_id }}</td>
+          <td><span class="badge bg-secondary text-uppercase">{{ row.channel }}</span></td>
+          <td><code>{{ row.category }}</code></td>
+          <td class="small">{{ row.recipient_address }}</td>
+          <td><span class="badge bg-{{ 'success' if row.status in ('sent', 'delivered') else ('danger' if row.status in ('failed', 'dead_letter') else 'secondary') }}">{{ row.status }}</span></td>
+          <td class="small">{{ row.attempt_count }}/{{ row.max_attempts }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="text-center py-4 text-muted">No messages logged yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

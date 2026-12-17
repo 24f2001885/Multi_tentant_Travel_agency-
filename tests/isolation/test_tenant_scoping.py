@@ -39,6 +39,7 @@ from app.models.message_campaign_recipient import MessageCampaignRecipient
 from app.models.ticket_message import TicketMessage
 from app.models.tenant_sender_identity import TenantSenderIdentity
 from app.models.policy import PolicyAcceptance
+from app.models.message_log import MessageLog, SavedTestRecipient
 from app.services.id_codec import encode
 from app.tenancy.scoping import TenantScopedMixin, tenant_bypass, tenant_context
 from werkzeug.security import generate_password_hash
@@ -435,6 +436,34 @@ def _make_policy_acceptance_row(org):
     return pa
 
 
+def _make_message_log_row(org):
+    ml = MessageLog(
+        organization_id=org.id,
+        channel="email",
+        category="otp",
+        dispatch_category="transactional",
+        template_key="otp",
+        recipient_address=f"log_{uuid.uuid4().hex[:6]}@example.com",
+        status="sent",
+    )
+    db.session.add(ml)
+    db.session.flush()
+    return ml
+
+
+def _make_saved_test_recipient_row(org):
+    u = _make_user_row(org)
+    rec = SavedTestRecipient(
+        organization_id=org.id,
+        user_id=u.id,
+        label="QA Recipient",
+        email=f"qa_{uuid.uuid4().hex[:6]}@example.com",
+    )
+    db.session.add(rec)
+    db.session.flush()
+    return rec
+
+
 MODEL_FACTORIES = {
     User: _make_user_row,
     Role: _make_role_row,
@@ -463,6 +492,8 @@ MODEL_FACTORIES = {
     TicketMessage: _make_ticket_message_row,
     TenantSenderIdentity: _make_tenant_sender_identity_row,
     PolicyAcceptance: _make_policy_acceptance_row,
+    MessageLog: _make_message_log_row,
+    SavedTestRecipient: _make_saved_test_recipient_row,
 }
 
 

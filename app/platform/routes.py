@@ -629,3 +629,31 @@ def platform_policies() -> Any:
         policies = policy_service.list_resolved_policies(None)
     return render_template("platform/policies.html", admin=admin, policies=policies)
 
+
+@platform_bp.route("/messages", methods=["GET"])
+@platform_root_bp.route("/messages", methods=["GET"])
+@platform_admin_required
+def platform_messages() -> Any:
+    """Platform-wide Messages Sent ledger across all tenants."""
+    from app.models.message_log import MessageLog
+    from app.services import message_log_service
+
+    admin = current_platform_admin()
+    active_tab = (request.args.get("category") or "all").strip().lower()
+    with tenant_bypass():
+        query = MessageLog.query
+        if active_tab != "all":
+            query = query.filter_by(category=active_tab)
+        logs = query.order_by(MessageLog.created_at.desc()).limit(250).all()
+        summary = message_log_service.get_daily_summary(
+            MessageLog.query.order_by(MessageLog.created_at.desc()).limit(500).all()
+        )
+    return render_template(
+        "platform/messages_sent.html",
+        admin=admin,
+        logs=logs,
+        summary=summary,
+        active_tab=active_tab,
+        subtabs=message_log_service.SUBTAB_FILTERS,
+    )
+

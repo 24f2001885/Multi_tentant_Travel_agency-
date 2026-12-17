@@ -1,0 +1,115 @@
+{% extends "shared/base.html" %}
+{% block title %}Messages Sent — {{ current_org.name if current_org else 'Admin' }}{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+  <div class="row">
+    {% include layout %}
+    <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4 py-4">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+          <h2 class="mb-1">Messages Sent</h2>
+          <p class="text-muted mb-0">Delivery ledger across Email, SMS, and WhatsApp with retry and dead-letter recovery.</p>
+        </div>
+      </div>
+
+      <div class="row g-3 mb-4">
+        <div class="col-md-3">
+          <div class="card shadow-sm p-3">
+            <div class="small text-muted">Total Logged</div>
+            <div class="h4 mb-0">{{ summary.total }}</div>
+          </div>
+        </div>
+        <div class="col-md-3">
+          <div class="card shadow-sm p-3">
+            <div class="small text-muted">Email / SMS / WA</div>
+            <div class="fw-bold">{{ summary.by_channel.get('email', 0) }} / {{ summary.by_channel.get('sms', 0) }} / {{ summary.by_channel.get('whatsapp', 0) }}</div>
+          </div>
+        </div>
+        <div class="col-md-3">
+          <div class="card shadow-sm p-3">
+            <div class="small text-muted">Failed / Dead-Letter</div>
+            <div class="fw-bold text-danger">{{ summary.by_status.get('failed', 0) }} / {{ summary.by_status.get('dead_letter', 0) }}</div>
+          </div>
+        </div>
+        <div class="col-md-3">
+          <div class="card shadow-sm p-3">
+            <div class="small text-muted">Latest Day Volume</div>
+            <div class="fw-bold">{% if summary.by_day %}{{ summary.by_day[0][0] }}: {{ summary.by_day[0][1] }}{% else %}0{% endif %}</div>
+          </div>
+        </div>
+      </div>
+
+      <ul class="nav nav-tabs mb-3">
+        {% for key, label in subtabs %}
+        <li class="nav-item">
+          <a class="nav-link {{ 'active' if active_tab == key else '' }}" href="{{ url_for('admin.messages_sent', category=key, channel=channel_filter) }}">
+            {{ label }}
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+
+      <form method="POST" action="{{ url_for('admin.messages_retry_bulk') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <div class="d-flex justify-content-end mb-2">
+          <button type="submit" class="btn btn-sm btn-outline-warning">Bulk Retry Selected Failed</button>
+        </div>
+
+        <div class="card shadow-sm">
+          <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+              <thead class="table-light">
+                <tr>
+                  <th style="width:32px;"></th>
+                  <th>Timestamp</th>
+                  <th>Channel</th>
+                  <th>Category</th>
+                  <th>Recipient</th>
+                  <th>Status</th>
+                  <th>Attempts</th>
+                  <th>Error / Provider ID</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for row in logs %}
+                <tr>
+                  <td>
+                    {% if row.status == 'failed' %}
+                      <input type="checkbox" name="log_ids" value="{{ row.id }}">
+                    {% endif %}
+                  </td>
+                  <td class="small text-muted">{{ row.created_at.strftime('%Y-%m-%d %H:%M') if row.created_at else '' }}</td>
+                  <td><span class="badge bg-secondary text-uppercase">{{ row.channel }}</span></td>
+                  <td><code>{{ row.category }}</code></td>
+                  <td class="small">{{ row.recipient_address }}</td>
+                  <td>
+                    <span class="badge bg-{{ 'success' if row.status in ('sent', 'delivered') else ('danger' if row.status in ('failed', 'dead_letter') else 'secondary') }}">
+                      {{ row.status }}
+                    </span>
+                  </td>
+                  <td class="small">{{ row.attempt_count }}/{{ row.max_attempts }}</td>
+                  <td class="small text-muted">{{ row.error_message or row.provider_message_id or '—' }}</td>
+                  <td>
+                    {% if row.status == 'failed' %}
+                      <button type="submit"
+                              formaction="{{ url_for('admin.messages_retry_single', id=row.id, category=active_tab) }}"
+                              class="btn btn-sm btn-outline-primary">Retry</button>
+                    {% else %}
+                      <span class="text-muted small">—</span>
+                    {% endif %}
+                  </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="9" class="text-center py-4 text-muted">No messages logged in this view yet.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </form>
+    </main>
+  </div>
+</div>
+{% endblock %}
