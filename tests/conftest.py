@@ -10,7 +10,7 @@ from werkzeug.security import generate_password_hash
 
 from app import create_app
 from app.extensions import db
-from app.models import Organization, Domain, User, Trek, Booking, StaffProfile, PlatformAdmin
+from app.models import Organization, Domain, User, Trek, Booking, StaffProfile, PlatformAdmin, TenantSenderIdentity
 from app.tenancy.scoping import tenant_bypass, tenant_context
 
 
@@ -164,6 +164,22 @@ def org_a(app, platform_admin):
             is_primary=True,
         )
         db.session.add(domain)
+        for ch, kd, val in (
+            ("email", "email_from", "noreply@a.localhost"),
+            ("sms", "sms_number", "+919000000001"),
+            ("whatsapp", "whatsapp_phone_id", "100000000000001"),
+        ):
+            db.session.add(TenantSenderIdentity(
+                organization_id=org.id,
+                channel=ch,
+                kind=kd,
+                value=val,
+                status="verified",
+                default_category="all",
+                is_default=True,
+                verified_at=datetime.now(timezone.utc),
+                approved_by_platform_admin_id=platform_admin.id,
+            ))
         db.session.commit()
 
         _ = org.id
@@ -192,6 +208,22 @@ def org_b(app, platform_admin):
             is_primary=True,
         )
         db.session.add(domain)
+        for ch, kd, val in (
+            ("email", "email_from", "noreply@b.localhost"),
+            ("sms", "sms_number", "+919000000002"),
+            ("whatsapp", "whatsapp_phone_id", "100000000000002"),
+        ):
+            db.session.add(TenantSenderIdentity(
+                organization_id=org.id,
+                channel=ch,
+                kind=kd,
+                value=val,
+                status="verified",
+                default_category="all",
+                is_default=True,
+                verified_at=datetime.now(timezone.utc),
+                approved_by_platform_admin_id=platform_admin.id,
+            ))
         db.session.commit()
 
         _ = org.id

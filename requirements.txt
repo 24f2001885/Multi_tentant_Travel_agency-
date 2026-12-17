@@ -35,3 +35,5 @@ pytest-cov>=4.1,<6
 email-validator>=2.0,<3.0
 flask-marshmallow>=1.2,<2.0
 marshmallow-sqlalchemy>=1.0,<2.0
+cryptography>=42.0,<45.0
+dnspython>=2.6,<3.0

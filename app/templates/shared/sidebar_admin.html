@@ -160,6 +160,11 @@
                 </a>
             </li>
             <li>
+                <a href="{{ url_for('admin.sender_identities') }}" class="nav-link {% if 'sender_identit' in request.endpoint %}active{% else %}text-white{% endif %}">
+                    Sender Identities
+                </a>
+            </li>
+            <li>
                 <a href="{{ url_for('admin.admin_backups') }}" class="nav-link d-flex align-items-center justify-content-between {% if 'backup' in request.endpoint %}active{% else %}text-white{% endif %}">
                     <span>Backups</span>
                     {% if current_org and not current_org.has_feature('backups') %}
