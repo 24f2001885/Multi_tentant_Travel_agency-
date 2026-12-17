@@ -33,6 +33,7 @@ from app.models.tenant_backup import TenantBackup
 from app.models.tenant_sender_identity import TenantSenderIdentity
 from app.models.message_template import MessageTemplate
 from app.models.policy import Policy, PolicyAcceptance
+from app.models.message_log import MessageLog, SavedTestRecipient
 
 __all__ = [
     "User",
@@ -71,6 +72,8 @@ __all__ = [
     "MessageTemplate",
     "Policy",
     "PolicyAcceptance",
+    "MessageLog",
+    "SavedTestRecipient",
 ]
 
 

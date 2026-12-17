@@ -243,11 +243,12 @@ def campaign_detail(id: uuid.UUID):
     layout = "shared/sidebar_admin.html" if current_user.role == "admin" else "shared/sidebar_staff.html"
     test_form = TestSendForm()
 
-    # Pre-populate test form defaults
-    if not test_form.test_email.data:
-        test_form.test_email.data = current_user.email
-    if not test_form.test_mobile.data and current_user.mobile_number:
-        test_form.test_mobile.data = f"{current_user.mobile_country_code}{current_user.mobile_number}"
+    # P18 fix: never silently pre-fill personal email/mobile numbers on GET/reload.
+    # Instead load explicit per-user SavedTestRecipient entries (empty by default).
+    from app.services import message_log_service
+    saved_test_recipients = message_log_service.list_saved_test_recipients(
+        g.organization.id, current_user.id
+    )
 
     # Estimate reachable audience
     estimate = audience_service.estimate_count(
@@ -278,6 +279,7 @@ def campaign_detail(id: uuid.UUID):
         stats=stats,
         estimate=estimate,
         test_form=test_form,
+        saved_test_recipients=saved_test_recipients,
         recipients_pagination=recipients_pagination,
         layout=layout,
     )

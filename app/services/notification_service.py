@@ -319,6 +319,19 @@ def _send_whatsapp_adapter(
 
 # --- Single Dispatch Entry Point ---
 
+def has_active_consent(user: Any, channel: str, category: str = "transactional") -> bool:
+    """Checks whether an active NotificationConsent exists for the user/channel/category."""
+    return (
+        NotificationConsent.query.filter_by(
+            user_id=user.id,
+            channel=channel.strip().lower(),
+            consent_type=category.strip().lower(),
+            revoked_at=None,
+        ).first()
+        is not None
+    )
+
+
 def dispatch(
     user: User,
     channel: str,
@@ -326,25 +339,57 @@ def dispatch(
     template_key: str,
     context: Optional[Dict[str, Any]] = None,
     critical: bool = False,
+    skip_new_log: bool = False,
 ) -> Tuple[str, Optional[str]]:
     """
     Single send path for all notifications.
     Gate order:
-    1. critical=True (password reset / OTP; email only) bypasses consent & preferences.
-    2. User is active and destination address reachable.
-    3. Active NotificationConsent for (channel, category).
-    4. NotificationPreference is enabled (missing = enabled).
-    5. WhatsApp requires approved template name.
-    6. Marketing email gets branded wrapper + List-Unsubscribe headers.
+    1. Resolved verified TenantSenderIdentity required.
+    2. critical=True (password reset / OTP; email only) bypasses consent & preferences.
+    3. User is active and destination address reachable.
+    4. Active NotificationConsent for (channel, category).
+    5. NotificationPreference is enabled (missing = enabled).
+    6. WhatsApp requires approved template name.
+    7. Marketing email gets branded wrapper + List-Unsubscribe headers.
     """
     context = context or {}
     channel = channel.strip().lower()
     category = category.strip().lower()
 
     from flask import g
-    from app.services import sender_identity_service
+    from app.services import message_log_service, sender_identity_service
 
     org_id = getattr(user, "organization_id", None) or getattr(g, "organization_id", None)
+    sender_identity = None
+    sender_creds: Dict[str, Any] = {}
+    recipient_addr = (
+        getattr(user, "email", None)
+        if channel == "email"
+        else f"{getattr(user, 'mobile_country_code', '')}{getattr(user, 'mobile_number', '')}"
+    ) or "unknown"
+
+    def _finish(res_status: str, res_prov_id: Optional[str], err_msg: Optional[str] = None) -> Tuple[str, Optional[str]]:
+        if not skip_new_log and org_id is not None:
+            try:
+                message_log_service.record_dispatch_attempt(
+                    org_id=org_id,
+                    user_id=getattr(user, "id", None),
+                    channel=channel,
+                    dispatch_category=category,
+                    template_key=template_key,
+                    recipient_address=recipient_addr,
+                    status=res_status,
+                    provider_message_id=res_prov_id,
+                    error_message=err_msg,
+                    critical=critical,
+                    sender_identity_id=getattr(sender_identity, "id", None),
+                    idempotency_key=context.get("idempotency_key"),
+                    context=context,
+                )
+            except Exception as log_exc:
+                logger.warning("MessageLog write skipped: %s", log_exc)
+        return res_status, res_prov_id
+
     resolved_sender = sender_identity_service.resolve_verified_sender(org_id, channel, category)
     if not resolved_sender:
         logger.warning(
@@ -353,55 +398,66 @@ def dispatch(
             channel,
             category,
         )
-        return "blocked", None
+        return _finish("blocked", None, "No verified tenant sender identity.")
     sender_identity, sender_creds = resolved_sender
+
+    def _invoke_adapter(adapter_fn, *args, **kwargs):
+        target_fn = getattr(adapter_fn, "side_effect", None)
+        sig_target = target_fn if callable(target_fn) else adapter_fn
+        try:
+            sig = inspect.signature(sig_target)
+            accepts_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+            if not accepts_varkw:
+                kwargs = {k: v for k, v in kwargs.items() if k in sig.parameters}
+        except (TypeError, ValueError):
+            pass
+        return adapter_fn(*args, **kwargs)
 
     # Gate 1: Security Critical Carve-out
     if critical:
         if channel != "email":
             logger.debug("dispatch user=%s: critical only supports email", user.id)
-            return "skipped", None
+            return _finish("skipped", None, "Critical carve-out only supports email.")
         subject = context.get("subject", "Security Notification")
         raw_token = context.get("raw_token")
-        html_body = render_template("email/otp_reset.html", user=user, raw_token=raw_token)
-        return _send_email_adapter(
+        try:
+            html_body = context.get("html_body") or render_template("email/otp_reset.html", user=user, raw_token=raw_token)
+        except Exception:
+            html_body = context.get("body", f"<p>Security notification for {user.name}</p>")
+        st, pid = _invoke_adapter(
+            _send_email_adapter,
             user.email,
             subject,
             html_body,
             sender_address=sender_identity.value,
             sender_creds=sender_creds,
         )
+        return _finish(st, pid, None if st in ("sent", "delivered") else f"Adapter returned {st}")
 
     # Gate 2: User active & reachable address
     if not user.is_active:
         logger.debug("dispatch user=%s: user is inactive, skipped", user.id)
-        return "skipped", None
+        return _finish("skipped", None, "Recipient inactive.")
 
     if channel == "email":
         if not user.email:
             logger.debug("dispatch user=%s: no email, skipped", user.id)
-            return "skipped", None
+            return _finish("skipped", None, "Missing email.")
     elif channel in ("sms", "whatsapp"):
         if not user.mobile_number or user.mobile_number == LEGACY_MOBILE_SENTINEL:
             logger.debug("dispatch user=%s: mobile is UNSET or missing, skipped", user.id)
-            return "skipped", None
+            return _finish("skipped", None, "Missing mobile.")
 
     # Gate 3: Active consent
-    consent = NotificationConsent.query.filter_by(
-        user_id=user.id,
-        channel=channel,
-        consent_type=category,
-        revoked_at=None,
-    ).first()
-    if not consent:
+    if not has_active_consent(user, channel, category):
         logger.debug("dispatch user=%s: missing consent for %s/%s, skipped", user.id, channel, category)
-        return "skipped", None
+        return _finish("skipped", None, f"Missing consent for {channel}/{category}.")
 
     # Gate 4: Notification Preference
     pref = NotificationPreference.query.filter_by(user_id=user.id, channel=channel).first()
     if pref and not pref.is_enabled:
         logger.debug("dispatch user=%s: channel %s disabled in preferences, skipped", user.id, channel)
-        return "skipped", None
+        return _finish("skipped", None, f"Channel {channel} disabled in user preferences.")
 
     # Gate 5: Channel-specific execution
     full_mobile = f"{user.mobile_country_code}{user.mobile_number}"
@@ -444,18 +500,6 @@ def dispatch(
             logger.debug("Governed template lookup skipped for %s/%s: %s", template_key, ch_name, exc)
         return None
 
-    def _invoke_adapter(adapter_fn, *args, **kwargs):
-        target_fn = getattr(adapter_fn, "side_effect", None)
-        sig_target = target_fn if callable(target_fn) else adapter_fn
-        try:
-            sig = inspect.signature(sig_target)
-            accepts_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
-            if not accepts_varkw:
-                kwargs = {k: v for k, v in kwargs.items() if k in sig.parameters}
-        except (TypeError, ValueError):
-            pass
-        return adapter_fn(*args, **kwargs)
-
     if channel == "whatsapp":
         approved_template = None
         if category == "marketing":
@@ -473,12 +517,12 @@ def dispatch(
 
         if not approved_template:
             logger.warning("WhatsApp send skipped: unmapped template key '%s'", template_key)
-            return "skipped", None
+            return _finish("skipped", None, f"Unmapped WhatsApp template '{template_key}'.")
 
         rendered_tpl = _maybe_render_governed_template("whatsapp") if category != "marketing" else None
         body = (rendered_tpl or {}).get("body") or (context or {}).get("body")
         poster_url = (context or {}).get("poster_url")
-        return _invoke_adapter(
+        st, pid = _invoke_adapter(
             _send_whatsapp_adapter,
             full_mobile,
             approved_template,
@@ -487,17 +531,19 @@ def dispatch(
             sender_identity=sender_identity,
             sender_creds=sender_creds,
         )
+        return _finish(st, pid, None if st in ("sent", "delivered") else f"Adapter returned {st}")
 
     elif channel == "sms":
         rendered_tpl = _maybe_render_governed_template("sms") if template_key != "campaign_marketing" else None
         body = (rendered_tpl or {}).get("body") or (context or {}).get("body", "Notification from TMA.")
-        return _invoke_adapter(
+        st, pid = _invoke_adapter(
             _send_sms_adapter,
             full_mobile,
             body,
             sender_number=sender_identity.value,
             sender_creds=sender_creds,
         )
+        return _finish(st, pid, None if st in ("sent", "delivered") else f"Adapter returned {st}")
 
     elif channel == "email":
         rendered_tpl = _maybe_render_governed_template("email") if category != "marketing" else None
@@ -519,7 +565,7 @@ def dispatch(
                 "List-Unsubscribe": f"<{unsub_url}>",
                 "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
             }
-            return _invoke_adapter(
+            st, pid = _invoke_adapter(
                 _send_email_adapter,
                 user.email,
                 subject,
@@ -528,6 +574,7 @@ def dispatch(
                 sender_address=sender_identity.value,
                 sender_creds=sender_creds,
             )
+            return _finish(st, pid, None if st in ("sent", "delivered") else f"Adapter returned {st}")
         else:
             if rendered_tpl and rendered_tpl.get("html_body"):
                 html_body = rendered_tpl["html_body"]
@@ -540,7 +587,7 @@ def dispatch(
                     logger.warning("Failed to render email template %s: %s", template_key, e)
                     html_body = context.get("body", f"<p>Notification: {template_key}</p>")
             attachments = context.get("attachments")
-            return _invoke_adapter(
+            st, pid = _invoke_adapter(
                 _send_email_adapter,
                 user.email,
                 subject,
@@ -549,8 +596,9 @@ def dispatch(
                 sender_address=sender_identity.value,
                 sender_creds=sender_creds,
             )
+            return _finish(st, pid, None if st in ("sent", "delivered") else f"Adapter returned {st}")
 
-    return "skipped", None
+    return _finish("skipped", None, f"Unsupported channel {channel}.")
 
 
 # --- Test Send Helpers ---
