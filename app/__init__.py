@@ -189,6 +189,7 @@ def create_app(config_object=None) -> Flask:
                 path=request.path,
                 status_code=response.status_code,
                 duration_ms=duration_ms,
+                endpoint=request.endpoint or request.path,
             )
         return response
 

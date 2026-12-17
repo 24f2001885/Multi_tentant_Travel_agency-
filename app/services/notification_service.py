@@ -357,7 +357,7 @@ def dispatch(
     category = category.strip().lower()
 
     from flask import g
-    from app.services import message_log_service, sender_identity_service
+    from app.services import billing_service, message_log_service, sender_identity_service
 
     org_id = getattr(user, "organization_id", None) or getattr(g, "organization_id", None)
     sender_identity = None
@@ -369,9 +369,10 @@ def dispatch(
     ) or "unknown"
 
     def _finish(res_status: str, res_prov_id: Optional[str], err_msg: Optional[str] = None) -> Tuple[str, Optional[str]]:
+        logged_row = None
         if not skip_new_log and org_id is not None:
             try:
-                message_log_service.record_dispatch_attempt(
+                logged_row = message_log_service.record_dispatch_attempt(
                     org_id=org_id,
                     user_id=getattr(user, "id", None),
                     channel=channel,
@@ -388,7 +389,44 @@ def dispatch(
                 )
             except Exception as log_exc:
                 logger.warning("MessageLog write skipped: %s", log_exc)
+
+        if (
+            res_status in ("sent", "delivered")
+            and org_id is not None
+            and not context.get("skip_metering")
+        ):
+            try:
+                orig_sys = context.get("originating_system") or (
+                    "campaign" if context.get("campaign") is not None else "app"
+                )
+                api_key_uuid = None
+                if context.get("api_key_id"):
+                    try:
+                        api_key_uuid = uuid.UUID(str(context["api_key_id"]))
+                    except (ValueError, TypeError):
+                        api_key_uuid = None
+                billing_service.record_usage_event(
+                    org_id=org_id,
+                    channel=channel,
+                    category=message_log_service.map_event_category(template_key, category, context),
+                    dispatch_category=category,
+                    originating_system=orig_sys,
+                    api_key_id=api_key_uuid,
+                    message_log_id=getattr(logged_row, "id", None),
+                    units=1,
+                )
+            except Exception as meter_exc:
+                logger.warning("Usage metering skipped: %s", meter_exc)
+
         return res_status, res_prov_id
+
+    if org_id is not None:
+        eligible, billing_reason = billing_service.check_billing_eligibility(
+            org_id, channel, category, units=1, critical=critical
+        )
+        if not eligible:
+            logger.warning("Outbound send blocked by billing for org=%s: %s", org_id, billing_reason)
+            return _finish("blocked", None, billing_reason)
 
     resolved_sender = sender_identity_service.resolve_verified_sender(org_id, channel, category)
     if not resolved_sender:
