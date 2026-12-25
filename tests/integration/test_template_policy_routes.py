@@ -9,10 +9,20 @@ from app.services import auth_service, campaign_service, policy_service, templat
 from app.tenancy.scoping import tenant_context
 
 
-def test_admin_template_crud_preview_and_cross_tenant_404(app, org_a, org_b, make_user, client_a, client_b):
+def test_admin_template_crud_preview_and_cross_tenant_404(
+    app, org_a, org_b, make_user, client_a, client_b, client_platform, platform_admin
+):
+    from app.models.message_template import MessageTemplateRequest
+    from app.models.tenant_sender_identity import TenantSenderIdentity
+    from app.services import sender_identity_service
+
     with app.app_context(), tenant_context(org_a.id):
         admin_a = make_user(org_a, role="admin", email="tpl_admin_a@example.com")
         db.session.get(Organization, org_a.id).tenant_admin_user_id = admin_a.id
+        wa_ident = TenantSenderIdentity.query.filter_by(organization_id=org_a.id, channel="whatsapp").first()
+        wa_ident.credentials_encrypted = sender_identity_service.encrypt_credentials(
+            {"waba_id": "waba_int_a", "access_token": "tok_int_a"}
+        )
         admin_a_id = admin_a.id
         db.session.commit()
     with app.app_context(), tenant_context(org_b.id):
@@ -21,30 +31,61 @@ def test_admin_template_crud_preview_and_cross_tenant_404(app, org_a, org_b, mak
         admin_b_id = admin_b.id
         db.session.commit()
 
+    # Tenant Admin submits a template update request (does NOT directly activate override or hit Meta)
     with client_a.session_transaction() as sess:
         sess["_user_id"] = str(admin_a_id)
     resp = client_a.post(
         "/admin/templates",
         data={
             "event_key": "booking_confirmed",
-            "channel": "email",
-            "subject": "Hi {{ first_name }} confirmed!",
+            "channel": "whatsapp",
             "body": "Booked {{ trek_name }} on {{ org_name }}.",
-            "action_button_label": "View booking",
-            "action_button_url_var": "booking_url",
+            "meta_template_name": "org_a_booking_wa_v1",
+            "meta_category": "utility",
             "include_policy_footer": "on",
         },
         follow_redirects=True,
     )
     assert resp.status_code == 200
-    assert b"Saved tenant override for booking_confirmed" in resp.data
+    assert b"Submitted template update request for booking_confirmed" in resp.data
 
-    with app.app_context():
+    with app.app_context(), tenant_context(org_a.id):
+        assert MessageTemplate.query.filter_by(organization_id=org_a.id, event_key="booking_confirmed").first() is None
+        req_a = MessageTemplateRequest.query.filter_by(organization_id=org_a.id, event_key="booking_confirmed").first()
+        assert req_a is not None
+        req_a_id = req_a.id
+
+    # Platform Admin reviews, approves, submits to Meta, and syncs Meta status
+    client_platform.post(
+        "/platform/login",
+        data={"email": platform_admin.email, "password": "change-me-platform-password"},
+        follow_redirects=False,
+    )
+    with patch("app.services.template_service._meta_graph_submit_template", return_value=("meta_int_1", "pending")):
+        app_resp = client_platform.post(
+            f"/platform/templates/requests/{req_a_id}/approve",
+            data={"submit_to_meta": "on", "reviewer_notes": "Approved & sent to Meta"},
+            follow_redirects=True,
+        )
+    assert app_resp.status_code == 200
+    assert b"Approved tenant template request" in app_resp.data
+
+    with app.app_context(), tenant_context(org_a.id):
         tpl_a = MessageTemplate.query.filter_by(organization_id=org_a.id, event_key="booking_confirmed").first()
         assert tpl_a is not None
+        assert tpl_a.meta_status == "pending"
         tpl_a_id = tpl_a.id
 
-    # Preview returns safe JSON
+    with patch("app.services.template_service._meta_graph_fetch_template_status", return_value=("approved", None)):
+        sync_resp = client_platform.post(
+            f"/platform/templates/{tpl_a_id}/meta-sync",
+            follow_redirects=True,
+        )
+    assert sync_resp.status_code == 200
+    with app.app_context(), tenant_context(org_a.id):
+        assert db.session.get(MessageTemplate, tpl_a_id).meta_status == "approved"
+
+    # Preview returns safe JSON for Tenant A
     prev_resp = client_a.post(
         "/admin/templates/preview",
         data={"template_id": str(tpl_a_id)},
@@ -53,6 +94,10 @@ def test_admin_template_crud_preview_and_cross_tenant_404(app, org_a, org_b, mak
     payload = prev_resp.get_json()
     assert payload["ok"] is True
     assert "Kedarkantha" in payload["body"]
+
+    # Tenant A cannot directly call Meta submit/sync (403 Platform-only)
+    assert client_a.post(f"/admin/templates/{tpl_a_id}/meta-submit").status_code == 403
+    assert client_a.post(f"/admin/templates/{tpl_a_id}/meta-sync").status_code == 403
 
     # Tenant B cannot test-send, submit, or sync Tenant A's template (404)
     with client_b.session_transaction() as sess:
@@ -154,7 +199,7 @@ def test_platform_default_templates_seed_edit_and_custom_shared_across_tenants(
     get_resp = client_platform.get("/platform/templates")
     assert get_resp.status_code == 200
     assert b"js-edit-template" in get_resp.data
-    assert b"How Meta WhatsApp Verification Works" in get_resp.data
+    assert b"Platform-Governed Templates" in get_resp.data
 
     # Edit seeded platform default booking_confirmed
     edit_resp = client_platform.post(
@@ -203,7 +248,7 @@ def test_platform_default_templates_seed_edit_and_custom_shared_across_tenants(
     assert admin_get.status_code == 200
     assert b"js-edit-template" in admin_get.data
     assert b"trek_reminder_24h" in admin_get.data
-    assert b"Meta WhatsApp Verification" in admin_get.data
+    assert b"Platform Governance" in admin_get.data
 
 
 def test_platform_messages_filter_by_tenant_and_channel(app, org_a, org_b, client_platform, platform_admin):

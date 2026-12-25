@@ -5,6 +5,7 @@ Policy Footers, and Meta WhatsApp Template Submission/Sync (Milestone P17).
 
 from datetime import datetime, timezone
 import html
+import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 import uuid
@@ -13,7 +14,7 @@ from jinja2 import exceptions as jinja_exceptions
 from jinja2.sandbox import SandboxedEnvironment
 
 from app.extensions import db
-from app.models.message_template import MessageTemplate
+from app.models.message_template import MessageTemplate, MessageTemplateRequest
 from app.services import policy_service, sender_identity_service
 
 
@@ -704,33 +705,53 @@ def _meta_graph_fetch_template_status(
     return raw_status, top.get("rejected_reason")
 
 
+def _resolve_waba_credentials(org_id: Optional[uuid.UUID]) -> Tuple[str, str]:
+    """Resolves verified WABA ID and access token for a tenant or platform fallback."""
+    resolved = None
+    if org_id is not None:
+        resolved = sender_identity_service.resolve_verified_sender(
+            org_id, "whatsapp", "campaign"
+        ) or sender_identity_service.resolve_verified_sender(org_id, "whatsapp", "transactional")
+    if resolved is None:
+        resolved = sender_identity_service.resolve_verified_sender(
+            None, "whatsapp", "campaign"
+        ) or sender_identity_service.resolve_verified_sender(None, "whatsapp", "transactional")
+
+    if resolved is not None:
+        identity, creds = resolved
+        waba_id = (
+            creds.get("waba_id")
+            or creds.get("whatsapp_waba_id")
+            or creds.get("whatsapp_phone_number_id")
+            or identity.value
+            or ""
+        ).strip()
+        token = (creds.get("access_token") or creds.get("whatsapp_access_token") or "").strip()
+        if waba_id and token:
+            return waba_id, token
+
+    env_waba = (os.environ.get("WHATSAPP_WABA_ID") or os.environ.get("WHATSAPP_PHONE_NUMBER_ID") or "").strip()
+    env_token = (os.environ.get("WHATSAPP_ACCESS_TOKEN") or "").strip()
+    if env_waba and env_token:
+        return env_waba, env_token
+
+    if resolved is None:
+        raise ValueError("No verified WhatsApp sender identity or Meta WABA credentials configured.")
+    raise ValueError("WhatsApp credentials (waba_id and access_token) are incomplete.")
+
+
 def submit_whatsapp_template_to_meta(
     template: MessageTemplate,
-    org_id: uuid.UUID,
+    org_id: Optional[uuid.UUID] = None,
 ) -> MessageTemplate:
-    """Submits a WhatsApp MessageTemplate through the tenant's verified WABA identity."""
+    """Submits a WhatsApp MessageTemplate through verified WABA credentials (Platform Admin governed)."""
     if template.channel != "whatsapp":
         raise ValueError("Only WhatsApp templates can be submitted to Meta.")
     if not template.meta_template_name:
         raise ValueError("meta_template_name is required before submitting to Meta.")
 
-    resolved = sender_identity_service.resolve_verified_sender(
-        org_id, "whatsapp", "campaign"
-    ) or sender_identity_service.resolve_verified_sender(org_id, "whatsapp", "transactional")
-    if resolved is None:
-        raise ValueError("No verified WhatsApp sender identity configured for this tenant.")
-
-    identity, creds = resolved
-    waba_id = (
-        creds.get("waba_id")
-        or creds.get("whatsapp_waba_id")
-        or creds.get("whatsapp_phone_number_id")
-        or identity.value
-        or ""
-    ).strip()
-    token = (creds.get("access_token") or creds.get("whatsapp_access_token") or "").strip()
-    if not waba_id or not token:
-        raise ValueError("Tenant WhatsApp credentials (waba_id and access_token) are incomplete.")
+    target_org = org_id if org_id is not None else template.organization_id
+    waba_id, token = _resolve_waba_credentials(target_org)
 
     meta_id, meta_status = _meta_graph_submit_template(
         waba_id=waba_id,
@@ -748,29 +769,14 @@ def submit_whatsapp_template_to_meta(
 
 def sync_whatsapp_template_status(
     template: MessageTemplate,
-    org_id: uuid.UUID,
+    org_id: Optional[uuid.UUID] = None,
 ) -> MessageTemplate:
     """Syncs WhatsApp template approval status from Meta Cloud API."""
     if template.channel != "whatsapp" or not template.meta_template_name:
         raise ValueError("Template must be a named WhatsApp template.")
 
-    resolved = sender_identity_service.resolve_verified_sender(
-        org_id, "whatsapp", "campaign"
-    ) or sender_identity_service.resolve_verified_sender(org_id, "whatsapp", "transactional")
-    if resolved is None:
-        raise ValueError("No verified WhatsApp sender identity configured for this tenant.")
-
-    identity, creds = resolved
-    waba_id = (
-        creds.get("waba_id")
-        or creds.get("whatsapp_waba_id")
-        or creds.get("whatsapp_phone_number_id")
-        or identity.value
-        or ""
-    ).strip()
-    token = (creds.get("access_token") or creds.get("whatsapp_access_token") or "").strip()
-    if not waba_id or not token:
-        raise ValueError("Tenant WhatsApp credentials are incomplete.")
+    target_org = org_id if org_id is not None else template.organization_id
+    waba_id, token = _resolve_waba_credentials(target_org)
 
     status, reason = _meta_graph_fetch_template_status(
         waba_id=waba_id,
@@ -782,6 +788,110 @@ def sync_whatsapp_template_status(
     template.updated_at = datetime.now(timezone.utc)
     db.session.flush()
     return template
+
+
+def submit_template_change_request(
+    *,
+    org_id: uuid.UUID,
+    requested_by_user_id: Optional[int],
+    event_key: str,
+    channel: str,
+    subject: Optional[str],
+    body: str,
+    action_button_label: Optional[str] = None,
+    action_button_url_var: Optional[str] = None,
+    meta_template_name: Optional[str] = None,
+    meta_category: Optional[str] = None,
+    include_policy_footer: bool = True,
+    allow_custom: bool = False,
+) -> MessageTemplateRequest:
+    """Validates and queues a tenant's message template request for Platform Admin review & Meta submission."""
+    canonical_key = normalize_event_key(event_key, allow_custom=allow_custom)
+    ch = (channel or "").strip().lower()
+    if ch not in CHANNELS:
+        raise ValueError(f"Unsupported channel: {channel}")
+    if not body or not body.strip():
+        raise ValueError("Template body cannot be empty.")
+
+    validate_template_syntax(subject or "")
+    validate_template_syntax(body)
+
+    clean_url_var = (action_button_url_var or "").strip() or None
+    if clean_url_var and clean_url_var not in ALLOWED_TEMPLATE_VARIABLES:
+        raise ValueError(f"Disallowed action URL variable: {clean_url_var}")
+
+    clean_meta_cat = (meta_category or "").strip().lower() or None
+    if clean_meta_cat and clean_meta_cat not in META_CATEGORIES:
+        raise ValueError(f"Unsupported meta_category: {meta_category}")
+
+    req = MessageTemplateRequest(
+        organization_id=org_id,
+        requested_by_user_id=requested_by_user_id,
+        event_key=canonical_key,
+        channel=ch,
+        locale="en",
+        subject=(subject or "").strip() or None,
+        body=body.strip(),
+        action_button_label=(action_button_label or "").strip() or None,
+        action_button_url_var=clean_url_var,
+        meta_template_name=(meta_template_name or "").strip() or None,
+        meta_category=clean_meta_cat if ch == "whatsapp" else None,
+        include_policy_footer=bool(include_policy_footer),
+        is_custom_event=canonical_key not in EVENT_CATALOG,
+        status="pending",
+    )
+    db.session.add(req)
+    db.session.flush()
+    return req
+
+
+def approve_template_change_request(
+    req: MessageTemplateRequest,
+    *,
+    admin_id: Optional[uuid.UUID] = None,
+    submit_to_meta: bool = False,
+    reviewer_notes: Optional[str] = None,
+) -> MessageTemplate:
+    """Platform Admin approves a tenant template request, activates the override, and optionally submits to Meta."""
+    tpl = save_template(
+        org_id=req.organization_id,
+        event_key=req.event_key,
+        channel=req.channel,
+        locale=req.locale,
+        subject=req.subject,
+        body=req.body,
+        action_button_label=req.action_button_label,
+        action_button_url_var=req.action_button_url_var,
+        meta_template_name=req.meta_template_name,
+        meta_category=req.meta_category,
+        include_policy_footer=req.include_policy_footer,
+        allow_custom=True,
+    )
+    if submit_to_meta and tpl.channel == "whatsapp" and tpl.meta_template_name:
+        submit_whatsapp_template_to_meta(tpl, req.organization_id)
+
+    req.status = "approved"
+    req.approved_template_id = tpl.id
+    req.reviewed_by_platform_admin_id = admin_id
+    req.reviewer_notes = (reviewer_notes or "").strip() or None
+    req.updated_at = datetime.now(timezone.utc)
+    db.session.flush()
+    return tpl
+
+
+def reject_template_change_request(
+    req: MessageTemplateRequest,
+    *,
+    admin_id: Optional[uuid.UUID] = None,
+    reviewer_notes: Optional[str] = None,
+) -> MessageTemplateRequest:
+    """Platform Admin rejects a tenant template change request."""
+    req.status = "rejected"
+    req.reviewed_by_platform_admin_id = admin_id
+    req.reviewer_notes = (reviewer_notes or "").strip() or None
+    req.updated_at = datetime.now(timezone.utc)
+    db.session.flush()
+    return req
 
 
 def list_approved_whatsapp_templates(org_id: Optional[uuid.UUID]) -> List[MessageTemplate]:

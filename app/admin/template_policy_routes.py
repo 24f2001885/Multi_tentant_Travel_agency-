@@ -5,13 +5,13 @@ and Versioned Policies (Milestone P17).
 
 import uuid
 
-from flask import flash, g, jsonify, redirect, render_template, request, url_for
+from flask import abort, flash, g, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from app.admin import admin_bp
 from app.auth.decorators import protected_capability_required, role_required
 from app.extensions import db
-from app.models.message_template import MessageTemplate
+from app.models.message_template import MessageTemplate, MessageTemplateRequest
 from app.models.policy import POLICY_TYPES
 from app.services import notification_service, policy_service, template_service
 
@@ -34,8 +34,9 @@ def templates_list():
         include_policy_footer = request.form.get("include_policy_footer") in ("on", "true", "1", "yes")
 
         try:
-            tpl = template_service.save_template(
+            req = template_service.submit_template_change_request(
                 org_id=g.organization_id,
+                requested_by_user_id=current_user.id,
                 event_key=event_key,
                 channel=channel,
                 subject=subject,
@@ -48,7 +49,10 @@ def templates_list():
                 allow_custom=bool(custom_event_key),
             )
             db.session.commit()
-            flash(f"Saved tenant override for {tpl.event_key} ({tpl.channel}, v{tpl.version}).", "success")
+            flash(
+                f"Submitted template update request for {req.event_key} ({req.channel}) to Platform Admin for review & Meta submission.",
+                "success",
+            )
             return redirect(url_for("admin.templates_list"))
         except (ValueError, template_service.TemplateSecurityError) as exc:
             db.session.rollback()
@@ -56,9 +60,15 @@ def templates_list():
 
     matrix = template_service.list_catalog_matrix(g.organization_id)
     approved_wa = template_service.list_approved_whatsapp_templates(g.organization_id)
+    requests = (
+        MessageTemplateRequest.query.filter_by(organization_id=g.organization_id)
+        .order_by(MessageTemplateRequest.created_at.desc())
+        .all()
+    )
     return render_template(
         "admin/templates_list.html",
         matrix=matrix,
+        requests=requests,
         event_catalog=template_service.EVENT_CATALOG,
         allowed_vars=sorted(template_service.ALLOWED_TEMPLATE_VARIABLES),
         approved_wa=approved_wa,
@@ -150,18 +160,11 @@ def templates_test_send(id):
 @role_required("admin")
 @protected_capability_required
 def templates_meta_submit(id):
-    tpl = MessageTemplate.query.filter_by(
+    MessageTemplate.query.filter_by(
         id=id,
         organization_id=g.organization_id,
     ).first_or_404()
-    try:
-        template_service.submit_whatsapp_template_to_meta(tpl, g.organization_id)
-        db.session.commit()
-        flash(f"Submitted '{tpl.meta_template_name}' to Meta ({tpl.meta_status}).", "success")
-    except ValueError as exc:
-        db.session.rollback()
-        flash(str(exc), "danger")
-    return redirect(url_for("admin.templates_list"))
+    abort(403)
 
 
 @admin_bp.route("/templates/<uuid:id>/meta-sync", methods=["POST"])
@@ -169,18 +172,11 @@ def templates_meta_submit(id):
 @role_required("admin")
 @protected_capability_required
 def templates_meta_sync(id):
-    tpl = MessageTemplate.query.filter_by(
+    MessageTemplate.query.filter_by(
         id=id,
         organization_id=g.organization_id,
     ).first_or_404()
-    try:
-        template_service.sync_whatsapp_template_status(tpl, g.organization_id)
-        db.session.commit()
-        flash(f"Synced Meta status for '{tpl.meta_template_name}': {tpl.meta_status}.", "info")
-    except ValueError as exc:
-        db.session.rollback()
-        flash(str(exc), "danger")
-    return redirect(url_for("admin.templates_list"))
+    abort(403)
 
 
 @admin_bp.route("/policies", methods=["GET", "POST"])

@@ -40,6 +40,7 @@ from app.models.ticket_message import TicketMessage
 from app.models.tenant_sender_identity import TenantSenderIdentity
 from app.models.policy import PolicyAcceptance
 from app.models.message_log import MessageLog, SavedTestRecipient
+from app.models.message_template import MessageTemplateRequest
 from app.models.billing import (
     DailyUsageRollup,
     PlatformBillingTransaction,
@@ -480,6 +481,19 @@ def _make_saved_test_recipient_row(org):
     return rec
 
 
+def _make_message_template_request_row(org):
+    req = MessageTemplateRequest(
+        organization_id=org.id,
+        event_key="booking_confirmed",
+        channel="email",
+        body="Hello {{ first_name }}, iso check.",
+        status="pending",
+    )
+    db.session.add(req)
+    db.session.flush()
+    return req
+
+
 def _make_tenant_billing_account_row(org):
     acct = TenantBillingAccount(organization_id=org.id, billing_mode="postpaid", monthly_quota_units=5000)
     db.session.add(acct)
@@ -668,6 +682,7 @@ MODEL_FACTORIES = {
     TenantSenderIdentity: _make_tenant_sender_identity_row,
     PolicyAcceptance: _make_policy_acceptance_row,
     MessageLog: _make_message_log_row,
+    MessageTemplateRequest: _make_message_template_request_row,
     SavedTestRecipient: _make_saved_test_recipient_row,
     TenantBillingAccount: _make_tenant_billing_account_row,
     TenantApiKey: _make_tenant_api_key_row,

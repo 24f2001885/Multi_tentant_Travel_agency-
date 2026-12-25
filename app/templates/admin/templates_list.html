@@ -6,17 +6,17 @@
 <div class="container-fluid py-3">
       <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
-          <h2 class="mb-1">Message Templates & Triggers</h2>
-          <p class="text-muted mb-0">Default platform messages apply automatically to all tenants. Use <strong>Edit</strong> on any row below to customize a tenant override or add a custom event template.</p>
+          <h2 class="mb-1">Message Templates &amp; Update Requests</h2>
+          <p class="text-muted mb-0">Platform Default Messages apply across all tenants. Click <strong>Request Edit</strong> on any row or submit a request below — Platform Admin reviews changes and submits WhatsApp templates to Meta on your behalf.</p>
         </div>
       </div>
 
       <div class="alert alert-info mb-4" role="alert">
-        <strong>Meta WhatsApp Verification:</strong> Saving a template here does <strong>not</strong> verify it on Meta automatically. Connect and verify your WhatsApp Sender Identity (<code>waba_id</code> + <code>access_token</code>) under <em>Sender Identities</em>, save a WhatsApp template override with a Meta Template Name, then click <strong>Submit Meta</strong> (or create &amp; approve the same template name in Meta WhatsApp Manager) and click <strong>Sync Status</strong> to sync <code>approved</code> status.
+        <strong>Platform Governance &amp; Meta Verification:</strong> Only <strong>Platform Admin</strong> modifies global defaults and submits or syncs WhatsApp templates with Meta. Submitting the form below creates a <strong>Template Change Request</strong> for Platform Admin approval &amp; Meta submission.
       </div>
 
       <div class="card shadow-sm mb-4">
-        <div class="card-header bg-white fw-bold" id="templateFormTitle" data-default-title="Create / Edit Template Override">Create / Edit Template Override</div>
+        <div class="card-header bg-white fw-bold" id="templateFormTitle" data-default-title="Request Template Update / Customization">Request Template Update / Customization</div>
         <div class="card-body">
           <form method="POST" action="{{ url_for('admin.templates_list') }}" id="templateEditorForm" class="row g-3">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
@@ -84,7 +84,7 @@
               </div>
               <div class="d-flex gap-2">
                 <button type="button" id="templateFormReset" class="btn btn-outline-secondary">Reset</button>
-                <button type="submit" class="btn btn-primary">Save Tenant Override</button>
+                <button type="submit" class="btn btn-primary">Send Request to Platform Admin</button>
               </div>
             </div>
           </form>
@@ -156,26 +156,44 @@
                       type="button"
                       class="btn btn-sm btn-outline-primary js-edit-template"
                       data-template="{{ edit_payload | tojson | forceescape }}"
-                    >Edit</button>
+                    >Request Edit</button>
                     {% if row.source == 'tenant_override' and tpl.id %}
                       <form method="POST" action="{{ url_for('admin.templates_test_send', id=tpl.id) }}" class="d-inline">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                        <button type="submit" class="btn btn-sm btn-outline-primary">Test Send</button>
+                        <button type="submit" class="btn btn-sm btn-outline-secondary">Test Send</button>
                       </form>
-                      {% if row.channel == 'whatsapp' and tpl.meta_template_name %}
-                        <form method="POST" action="{{ url_for('admin.templates_meta_submit', id=tpl.id) }}" class="d-inline">
-                          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                          <button type="submit" class="btn btn-sm btn-outline-success">Submit Meta</button>
-                        </form>
-                        <form method="POST" action="{{ url_for('admin.templates_meta_sync', id=tpl.id) }}" class="d-inline">
-                          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                          <button type="submit" class="btn btn-sm btn-outline-secondary">Sync Status</button>
-                        </form>
-                      {% endif %}
                     {% endif %}
                   </div>
                 </td>
               </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card shadow-sm mt-4">
+        <div class="card-header bg-white fw-bold">My Template Update Requests (Platform Admin Queue)</div>
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+              <tr><th>Event</th><th>Channel</th><th>Requested Subject / Body</th><th>Meta Name</th><th>Status</th><th>Platform Notes</th></tr>
+            </thead>
+            <tbody>
+              {% for req in requests %}
+              <tr>
+                <td><code>{{ req.event_key }}</code></td>
+                <td><span class="badge bg-secondary text-uppercase">{{ req.channel }}</span></td>
+                <td>
+                  {% if req.subject %}<div class="fw-semibold">{{ req.subject }}</div>{% endif %}
+                  <div class="text-muted">{{ req.body }}</div>
+                </td>
+                <td><code>{{ req.meta_template_name or '—' }}</code></td>
+                <td><span class="badge bg-{{ 'success' if req.status == 'approved' else ('warning text-dark' if req.status == 'pending' else 'danger') }}">{{ req.status }}</span></td>
+                <td class="text-muted">{{ req.reviewer_notes or '—' }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="6" class="text-center py-3 text-muted">No template update requests submitted yet.</td></tr>
               {% endfor %}
             </tbody>
           </table>

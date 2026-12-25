@@ -639,7 +639,8 @@ def sender_identity_reassign(id: uuid.UUID) -> Any:
 @platform_root_bp.route("/templates", methods=["GET", "POST"])
 @platform_admin_required
 def platform_templates() -> Any:
-    """Platform Admin control plane for default MessageTemplates (organization_id = NULL)."""
+    """Platform Admin control plane for default MessageTemplates, tenant requests, and Meta WhatsApp submission."""
+    from app.models.message_template import MessageTemplate, MessageTemplateRequest
     from app.services import template_service
 
     admin = current_platform_admin()
@@ -671,13 +672,127 @@ def platform_templates() -> Any:
                 flash(str(exc), "danger")
 
         matrix = template_service.list_catalog_matrix(None)
+        template_requests = MessageTemplateRequest.query.order_by(MessageTemplateRequest.created_at.desc()).all()
+        tenant_wa_templates = (
+            MessageTemplate.query.filter(
+                MessageTemplate.organization_id.isnot(None),
+                MessageTemplate.channel == "whatsapp",
+                MessageTemplate.is_active.is_(True),
+            )
+            .order_by(MessageTemplate.updated_at.desc())
+            .all()
+        )
     return render_template(
         "platform/templates.html",
         admin=admin,
         matrix=matrix,
+        template_requests=template_requests,
+        tenant_wa_templates=tenant_wa_templates,
         event_catalog=template_service.EVENT_CATALOG,
         allowed_vars=sorted(template_service.ALLOWED_TEMPLATE_VARIABLES),
     )
+
+
+@platform_bp.route("/templates/requests/<uuid:req_id>/approve", methods=["POST"])
+@platform_admin_required
+def platform_template_request_approve(req_id: uuid.UUID) -> Any:
+    from app.models.message_template import MessageTemplateRequest
+    from app.models.platform_access_log import PlatformAccessLog
+    from app.services import template_service
+
+    admin = current_platform_admin()
+    submit_to_meta = request.form.get("submit_to_meta") in ("on", "true", "1", "yes")
+    reviewer_notes = request.form.get("reviewer_notes", "").strip() or None
+    with tenant_bypass():
+        req = db.get_or_404(MessageTemplateRequest, req_id)
+        try:
+            tpl = template_service.approve_template_change_request(
+                req,
+                admin_id=admin.id,
+                submit_to_meta=submit_to_meta,
+                reviewer_notes=reviewer_notes,
+            )
+            db.session.add(
+                PlatformAccessLog(
+                    platform_admin_id=admin.id,
+                    organization_id=req.organization_id,
+                    action=f"template_request.approved:{tpl.event_key}:{tpl.channel}"[:100],
+                )
+            )
+            db.session.commit()
+            flash(
+                f"Approved tenant template request for {tpl.event_key} ({tpl.channel}, v{tpl.version})"
+                + (" and submitted to Meta." if submit_to_meta and tpl.channel == "whatsapp" else "."),
+                "success",
+            )
+        except (ValueError, template_service.TemplateSecurityError) as exc:
+            db.session.rollback()
+            flash(f"Could not approve/submit template request: {exc}", "danger")
+    return redirect(url_for("platform.platform_templates"))
+
+
+@platform_bp.route("/templates/requests/<uuid:req_id>/reject", methods=["POST"])
+@platform_admin_required
+def platform_template_request_reject(req_id: uuid.UUID) -> Any:
+    from app.models.message_template import MessageTemplateRequest
+    from app.models.platform_access_log import PlatformAccessLog
+    from app.services import template_service
+
+    admin = current_platform_admin()
+    reviewer_notes = request.form.get("reviewer_notes", "").strip() or None
+    with tenant_bypass():
+        req = db.get_or_404(MessageTemplateRequest, req_id)
+        template_service.reject_template_change_request(
+            req,
+            admin_id=admin.id,
+            reviewer_notes=reviewer_notes,
+        )
+        db.session.add(
+            PlatformAccessLog(
+                platform_admin_id=admin.id,
+                organization_id=req.organization_id,
+                action=f"template_request.rejected:{req.event_key}:{req.channel}"[:100],
+            )
+        )
+        db.session.commit()
+        flash(f"Rejected template request for {req.event_key} ({req.channel}).", "warning")
+    return redirect(url_for("platform.platform_templates"))
+
+
+@platform_bp.route("/templates/<uuid:tpl_id>/meta-submit", methods=["POST"])
+@platform_admin_required
+def platform_template_meta_submit(tpl_id: uuid.UUID) -> Any:
+    from app.models.message_template import MessageTemplate
+    from app.services import template_service
+
+    with tenant_bypass():
+        tpl = db.get_or_404(MessageTemplate, tpl_id)
+        try:
+            template_service.submit_whatsapp_template_to_meta(tpl, tpl.organization_id)
+            db.session.commit()
+            flash(f"Submitted '{tpl.meta_template_name}' to Meta ({tpl.meta_status}).", "success")
+        except ValueError as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+    return redirect(url_for("platform.platform_templates"))
+
+
+@platform_bp.route("/templates/<uuid:tpl_id>/meta-sync", methods=["POST"])
+@platform_admin_required
+def platform_template_meta_sync(tpl_id: uuid.UUID) -> Any:
+    from app.models.message_template import MessageTemplate
+    from app.services import template_service
+
+    with tenant_bypass():
+        tpl = db.get_or_404(MessageTemplate, tpl_id)
+        try:
+            template_service.sync_whatsapp_template_status(tpl, tpl.organization_id)
+            db.session.commit()
+            flash(f"Synced Meta status for '{tpl.meta_template_name}': {tpl.meta_status}.", "info")
+        except ValueError as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+    return redirect(url_for("platform.platform_templates"))
 
 
 @platform_bp.route("/policies", methods=["GET", "POST"])

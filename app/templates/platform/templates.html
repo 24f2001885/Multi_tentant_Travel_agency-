@@ -12,10 +12,10 @@
 </div>
 
 <div class="alert alert-info mb-4" role="alert">
-  <strong>How Meta WhatsApp Verification Works:</strong> Saving a template here stores it in TMA Platform only — it does <strong>not</strong> automatically verify it with Meta. To get a WhatsApp template verified by Meta, either:
+  <strong>Platform-Governed Templates &amp; Meta Verification:</strong>
   <ul class="mb-0 mt-1">
-    <li><strong>Option 1 (Recommended for Tenants):</strong> Connect a verified WhatsApp Sender Identity (<code>waba_id</code> + <code>access_token</code>) in <em>Sender Identities</em>, save the tenant template with a Meta Template Name, click <strong>Submit Meta</strong>, then click <strong>Sync Status</strong> once Meta approves it.</li>
-    <li><strong>Option 2 (Meta Business Manager):</strong> Create and get the template approved directly inside Meta WhatsApp Manager, enter that exact <code>Meta Template Name</code> here, and set/sync status to <code>approved</code>.</li>
+    <li><strong>Default Messages (All Tenants):</strong> Platform Admin manages global default messages (<code>organization_id = NULL</code>) directly below. All tenants use these messages unless a tenant request is approved.</li>
+    <li><strong>Tenant Requests &rarr; Platform Review &rarr; Meta Submission:</strong> Tenants cannot send templates to Meta directly. Tenants submit customization requests from their console, and <strong>Platform Admin</strong> approves them and clicks <strong>Submit Meta</strong> / <strong>Sync Status</strong> using the verified WhatsApp Sender Identity (<code>waba_id</code> + <code>access_token</code>) or platform WABA credentials.</li>
   </ul>
 </div>
 
@@ -158,13 +158,142 @@
             {% endif %}
           </td>
           <td class="text-end">
-            <button
-              type="button"
-              class="btn btn-sm btn-outline-primary js-edit-template"
-              data-template="{{ edit_payload | tojson | forceescape }}"
-            >Edit</button>
+            <div class="d-inline-flex flex-wrap gap-1 justify-content-end">
+              <button
+                type="button"
+                class="btn btn-sm btn-outline-primary js-edit-template"
+                data-template="{{ edit_payload | tojson | forceescape }}"
+              >Edit</button>
+              {% if row.channel == 'whatsapp' and tpl.id and tpl.meta_template_name %}
+                <form method="POST" action="{{ url_for('platform.platform_template_meta_submit', tpl_id=tpl.id) }}" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <button type="submit" class="btn btn-sm btn-outline-success">Submit Meta</button>
+                </form>
+                <form method="POST" action="{{ url_for('platform.platform_template_meta_sync', tpl_id=tpl.id) }}" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <button type="submit" class="btn btn-sm btn-outline-secondary">Sync Status</button>
+                </form>
+              {% endif %}
+            </div>
           </td>
         </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Tenant Template Update Requests Queue -->
+<div class="card shadow-sm mt-4 mb-4">
+  <div class="card-header bg-white fw-bold">Tenant Template Update Requests (Review &amp; Submit to Meta)</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0 small">
+      <thead class="table-light">
+        <tr>
+          <th>Tenant</th>
+          <th>Event / Channel</th>
+          <th>Requested Subject &amp; Body</th>
+          <th>Meta Name / Category</th>
+          <th>Status</th>
+          <th>Approve / Submit to Meta / Reject</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for req in template_requests %}
+        <tr>
+          <td>{{ req.organization.name if req.organization else req.organization_id }}</td>
+          <td>
+            <code>{{ req.event_key }}</code>
+            <div><span class="badge bg-secondary text-uppercase">{{ req.channel }}</span></div>
+          </td>
+          <td>
+            {% if req.subject %}<div class="fw-semibold">{{ req.subject }}</div>{% endif %}
+            <div class="text-muted">{{ req.body }}</div>
+          </td>
+          <td>
+            {% if req.meta_template_name %}<code>{{ req.meta_template_name }}</code> ({{ req.meta_category or 'utility' }}){% else %}—{% endif %}
+          </td>
+          <td>
+            <span class="badge bg-{{ 'success' if req.status == 'approved' else ('warning text-dark' if req.status == 'pending' else 'danger') }}">{{ req.status }}</span>
+            {% if req.reviewer_notes %}<div class="text-muted mt-1">{{ req.reviewer_notes }}</div>{% endif %}
+          </td>
+          <td>
+            {% if req.status == 'pending' %}
+              <div class="d-flex flex-column gap-1">
+                <form method="POST" action="{{ url_for('platform.platform_template_request_approve', req_id=req.id) }}" class="d-flex flex-wrap gap-1 align-items-center">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <input type="text" name="reviewer_notes" class="form-control form-control-sm" style="width:140px;" placeholder="Optional note">
+                  {% if req.channel == 'whatsapp' and req.meta_template_name %}
+                    <div class="form-check form-check-inline mb-0">
+                      <input class="form-check-input" type="checkbox" name="submit_to_meta" id="metaSub_{{ req.id }}" checked>
+                      <label class="form-check-label" for="metaSub_{{ req.id }}">Send to Meta</label>
+                    </div>
+                  {% endif %}
+                  <button type="submit" class="btn btn-sm btn-outline-success">Approve</button>
+                </form>
+                <form method="POST" action="{{ url_for('platform.platform_template_request_reject', req_id=req.id) }}" class="d-flex gap-1">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <input type="text" name="reviewer_notes" class="form-control form-control-sm" style="width:140px;" placeholder="Reject reason">
+                  <button type="submit" class="btn btn-sm btn-outline-danger">Reject</button>
+                </form>
+              </div>
+            {% elif req.status == 'approved' and req.approved_template and req.approved_template.channel == 'whatsapp' and req.approved_template.meta_template_name %}
+              <div class="d-flex flex-wrap gap-1">
+                <form method="POST" action="{{ url_for('platform.platform_template_meta_submit', tpl_id=req.approved_template.id) }}" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <button type="submit" class="btn btn-sm btn-outline-success">Submit Meta</button>
+                </form>
+                <form method="POST" action="{{ url_for('platform.platform_template_meta_sync', tpl_id=req.approved_template.id) }}" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <button type="submit" class="btn btn-sm btn-outline-secondary">Sync Status</button>
+                </form>
+              </div>
+            {% else %}
+              <span class="text-muted">{{ req.status | title }}</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center py-4 text-muted">No tenant template change requests submitted yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Approved Tenant WhatsApp Templates (Meta Submission & Sync) -->
+<div class="card shadow-sm">
+  <div class="card-header bg-white fw-bold">Tenant WhatsApp Templates (Platform Admin Meta Governance)</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0 small">
+      <thead class="table-light">
+        <tr><th>Tenant</th><th>Event</th><th>Meta Template Name</th><th>Meta Status</th><th class="text-end">Meta Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for tt in tenant_wa_templates %}
+        <tr>
+          <td>{{ tt.organization.name if tt.organization else tt.organization_id }}</td>
+          <td><code>{{ tt.event_key }}</code> (v{{ tt.version }})</td>
+          <td><code>{{ tt.meta_template_name or '—' }}</code></td>
+          <td>
+            {% set tms = tt.meta_status or 'not_submitted' %}
+            <span class="badge bg-{{ 'success' if tms == 'approved' else ('warning text-dark' if tms == 'pending' else 'secondary') }}">{{ tms }}</span>
+          </td>
+          <td class="text-end">
+            {% if tt.meta_template_name %}
+              <form method="POST" action="{{ url_for('platform.platform_template_meta_submit', tpl_id=tt.id) }}" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <button type="submit" class="btn btn-sm btn-outline-success">Submit Meta</button>
+              </form>
+              <form method="POST" action="{{ url_for('platform.platform_template_meta_sync', tpl_id=tt.id) }}" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Sync Status</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center py-3 text-muted">No tenant WhatsApp overrides approved yet.</td></tr>
         {% endfor %}
       </tbody>
     </table>

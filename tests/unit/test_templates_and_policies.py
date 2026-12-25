@@ -209,3 +209,47 @@ def test_whatsapp_meta_submit_accepts_ui_credential_keys(app, org_a):
             mock_submit.assert_called_once()
             assert mock_submit.call_args.kwargs["waba_id"] == "waba_ui_999"
             assert mock_submit.call_args.kwargs["access_token"] == "tok_ui_secret"
+
+
+def test_tenant_template_request_review_and_platform_meta_submission(app, org_a, make_user):
+    with app.app_context(), tenant_context(org_a.id):
+        admin_a = make_user(org_a, role="admin", email="req_owner_a@example.com")
+        wa_ident = TenantSenderIdentity.query.filter_by(organization_id=org_a.id, channel="whatsapp").first()
+        wa_ident.credentials_encrypted = sender_identity_service.encrypt_credentials(
+            {"waba_id": "waba_req_1", "access_token": "tok_req_1"}
+        )
+        req = template_service.submit_template_change_request(
+            org_id=org_a.id,
+            requested_by_user_id=admin_a.id,
+            event_key="booking_confirmed",
+            channel="whatsapp",
+            subject=None,
+            body="Hi {{ first_name }}, welcome to {{ trek_name }}!",
+            meta_template_name="tenant_req_booking_v1",
+            meta_category="utility",
+        )
+        db.session.commit()
+        assert req.status == "pending"
+
+        # Before Platform Admin approval, active DB override does NOT exist (only starter fallback)
+        assert (
+            template_service.resolve_template(org_a.id, "booking_confirmed", "whatsapp").id
+            is None
+        )
+
+        with patch(
+            "app.services.template_service._meta_graph_submit_template",
+            return_value=("meta_req_77", "pending"),
+        ) as mock_sub:
+            tpl = template_service.approve_template_change_request(
+                req,
+                submit_to_meta=True,
+                reviewer_notes="Approved and submitted to Meta.",
+            )
+            db.session.commit()
+            mock_sub.assert_called_once()
+
+        assert req.status == "approved"
+        assert req.approved_template_id == tpl.id
+        assert tpl.meta_status == "pending"
+        assert tpl.meta_template_id == "meta_req_77"
