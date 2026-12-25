@@ -5,7 +5,7 @@ Every route except login uses @platform_admin_required. Runs under tenant_bypass
 
 import os
 import uuid
-from typing import Any
+from typing import Any, Optional
 
 from flask import (
     abort,
@@ -708,20 +708,40 @@ def platform_messages() -> Any:
 
     admin = current_platform_admin()
     active_tab = (request.args.get("category") or "all").strip().lower()
+    channel_filter = (request.args.get("channel") or "").strip().lower()
+    raw_org_id = (request.args.get("org_id") or "").strip()
+    selected_org_id: Optional[uuid.UUID] = None
+    if raw_org_id:
+        try:
+            selected_org_id = uuid.UUID(raw_org_id)
+        except (ValueError, TypeError):
+            selected_org_id = None
+
     with tenant_bypass():
-        query = MessageLog.query
+        orgs = Organization.query.order_by(Organization.name.asc()).all()
+        base_query = MessageLog.query
+        if selected_org_id is not None:
+            base_query = base_query.filter_by(organization_id=selected_org_id)
+        summary = message_log_service.get_daily_summary(
+            base_query.order_by(MessageLog.created_at.desc()).limit(500).all()
+        )
+
+        query = base_query
         if active_tab != "all":
             query = query.filter_by(category=active_tab)
+        if channel_filter in ("email", "sms", "whatsapp"):
+            query = query.filter_by(channel=channel_filter)
         logs = query.order_by(MessageLog.created_at.desc()).limit(250).all()
-        summary = message_log_service.get_daily_summary(
-            MessageLog.query.order_by(MessageLog.created_at.desc()).limit(500).all()
-        )
+
     return render_template(
         "platform/messages_sent.html",
         admin=admin,
         logs=logs,
         summary=summary,
         active_tab=active_tab,
+        channel_filter=channel_filter,
+        orgs=orgs,
+        selected_org_id=str(selected_org_id) if selected_org_id else "",
         subtabs=message_log_service.SUBTAB_FILTERS,
     )
 

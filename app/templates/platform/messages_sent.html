@@ -5,9 +5,41 @@
 <div class="d-flex justify-content-between align-items-center mb-3">
   <div>
     <h2 class="mb-1">Platform-Wide Messages Sent</h2>
-    <p class="text-muted mb-0">Cross-tenant outbound ledger by day, channel, and category.</p>
+    <p class="text-muted mb-0">Cross-tenant outbound ledger by tenant, day, channel, and category.</p>
   </div>
 </div>
+
+<form method="GET" action="{{ url_for('platform.platform_messages') }}" class="card shadow-sm p-3 mb-4">
+  <input type="hidden" name="category" value="{{ active_tab }}">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-5">
+      <label class="form-label small fw-semibold mb-1" for="orgFilter">Filter by Tenant</label>
+      <select name="org_id" id="orgFilter" class="form-select">
+        <option value="">All Tenants</option>
+        {% for org in orgs %}
+          <option value="{{ org.id }}" {{ 'selected' if selected_org_id == (org.id|string) else '' }}>
+            {{ org.name }} ({{ org.slug }})
+          </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold mb-1" for="channelFilter">Channel</label>
+      <select name="channel" id="channelFilter" class="form-select">
+        <option value="">All Channels</option>
+        <option value="email" {{ 'selected' if channel_filter == 'email' else '' }}>Email</option>
+        <option value="sms" {{ 'selected' if channel_filter == 'sms' else '' }}>SMS</option>
+        <option value="whatsapp" {{ 'selected' if channel_filter == 'whatsapp' else '' }}>WhatsApp</option>
+      </select>
+    </div>
+    <div class="col-md-4 d-flex gap-2">
+      <button type="submit" class="btn btn-primary">Apply Filter</button>
+      {% if selected_org_id or channel_filter or active_tab != 'all' %}
+        <a href="{{ url_for('platform.platform_messages') }}" class="btn btn-outline-secondary">Clear</a>
+      {% endif %}
+    </div>
+  </div>
+</form>
 
 <div class="row g-3 mb-4">
   <div class="col-md-4"><div class="card shadow-sm p-3"><div class="small text-muted">Total Logged</div><div class="h4 mb-0">{{ summary.total }}</div></div></div>
@@ -18,7 +50,7 @@
 <ul class="nav nav-tabs mb-3">
   {% for key, label in subtabs %}
   <li class="nav-item">
-    <a class="nav-link {{ 'active' if active_tab == key else '' }}" href="{{ url_for('platform.platform_messages', category=key) }}">{{ label }}</a>
+    <a class="nav-link {{ 'active' if active_tab == key else '' }}" href="{{ url_for('platform.platform_messages', category=key, org_id=selected_org_id or None, channel=channel_filter or None) }}">{{ label }}</a>
   </li>
   {% endfor %}
 </ul>

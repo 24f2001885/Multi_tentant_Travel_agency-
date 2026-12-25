@@ -204,3 +204,57 @@ def test_platform_default_templates_seed_edit_and_custom_shared_across_tenants(
     assert b"js-edit-template" in admin_get.data
     assert b"trek_reminder_24h" in admin_get.data
     assert b"Meta WhatsApp Verification" in admin_get.data
+
+
+def test_platform_messages_filter_by_tenant_and_channel(app, org_a, org_b, client_platform, platform_admin):
+    from app.models.message_log import MessageLog
+
+    with app.app_context(), tenant_context(org_a.id):
+        db.session.add(
+            MessageLog(
+                organization_id=org_a.id,
+                channel="email",
+                category="booking",
+                template_key="booking_confirmed",
+                recipient_address="alpha_msg@example.com",
+                status="sent",
+            )
+        )
+        db.session.commit()
+    with app.app_context(), tenant_context(org_b.id):
+        db.session.add(
+            MessageLog(
+                organization_id=org_b.id,
+                channel="sms",
+                category="otp",
+                template_key="otp_verification",
+                recipient_address="beta_msg@example.com",
+                status="sent",
+            )
+        )
+        db.session.commit()
+
+    client_platform.post(
+        "/platform/login",
+        data={"email": platform_admin.email, "password": "change-me-platform-password"},
+        follow_redirects=False,
+    )
+
+    all_resp = client_platform.get("/platform/messages")
+    assert all_resp.status_code == 200
+    assert b"Filter by Tenant" in all_resp.data
+    assert b"alpha_msg@example.com" in all_resp.data
+    assert b"beta_msg@example.com" in all_resp.data
+
+    org_a_resp = client_platform.get(f"/platform/messages?org_id={org_a.id}")
+    assert org_a_resp.status_code == 200
+    assert b"alpha_msg@example.com" in org_a_resp.data
+    assert b"beta_msg@example.com" not in org_a_resp.data
+
+    org_b_resp = client_platform.get(f"/platform/messages?org_id={org_b.id}&channel=sms&category=otp")
+    assert org_b_resp.status_code == 200
+    assert b"beta_msg@example.com" in org_b_resp.data
+    assert b"alpha_msg@example.com" not in org_b_resp.data
+
+    invalid_resp = client_platform.get("/platform/messages?org_id=not-a-uuid")
+    assert invalid_resp.status_code == 200
