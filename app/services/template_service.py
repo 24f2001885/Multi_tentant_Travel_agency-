@@ -274,12 +274,17 @@ class StarterTemplateFallback:
         self.is_platform_default = True
 
 
-def normalize_event_key(event_key: str) -> str:
+_CUSTOM_EVENT_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_]{1,78}[a-z0-9]$")
+
+
+def normalize_event_key(event_key: str, allow_custom: bool = False) -> str:
     key = (event_key or "").strip().lower()
     key = EVENT_ALIASES.get(key, key)
-    if key not in EVENT_CATALOG:
-        raise ValueError(f"Unsupported event_key: {event_key}")
-    return key
+    if key in EVENT_CATALOG:
+        return key
+    if allow_custom and _CUSTOM_EVENT_KEY_RE.match(key):
+        return key
+    raise ValueError(f"Unsupported event_key: {event_key}")
 
 
 def validate_template_syntax(text: str) -> None:
@@ -300,7 +305,10 @@ def _build_safe_context(
     raw_context: Optional[Dict[str, Any]],
     extra_schema: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
-    allowed = set(EVENT_CATALOG[event_key]["variables"])
+    if event_key in EVENT_CATALOG:
+        allowed = set(EVENT_CATALOG[event_key]["variables"])
+    else:
+        allowed = set(ALLOWED_TEMPLATE_VARIABLES)
     if extra_schema:
         allowed.update(k for k in extra_schema if k in ALLOWED_TEMPLATE_VARIABLES)
     allowed &= ALLOWED_TEMPLATE_VARIABLES
@@ -327,7 +335,7 @@ def render_template_object(
     Safely renders subject, body, optional email CTA button, and policy/unsubscribe footer
     using Jinja2 SandboxedEnvironment and a strict variable whitelist.
     """
-    event_key = normalize_event_key(template_obj.event_key)
+    event_key = normalize_event_key(template_obj.event_key, allow_custom=True)
     safe_ctx = _build_safe_context(
         event_key,
         raw_context,
@@ -384,7 +392,7 @@ def render_template_object(
             f"<hr style='margin-top:24px;border:none;border-top:1px solid #dee2e6;'/>"
             f"<p style='font-size:12px;color:#6c757d;'>Policies: {footer_anchors}{unsub_line}</p>"
         )
-    elif use_footer and EVENT_CATALOG[event_key]["category"] == "marketing":
+    elif use_footer and EVENT_CATALOG.get(event_key, {}).get("category") == "marketing":
         rendered_body = f"{rendered_body} (Reply STOP to opt out)"
 
     html_parts.append("</div>")
@@ -403,6 +411,7 @@ def resolve_template(
     event_key: str,
     channel: str,
     locale: str = "en",
+    allow_custom: bool = False,
 ) -> Any:
     """
     Resolution order:
@@ -410,7 +419,7 @@ def resolve_template(
     2. Active platform default (organization_id IS NULL)
     3. Built-in STARTER_LIBRARY baseline
     """
-    canonical_key = normalize_event_key(event_key)
+    canonical_key = normalize_event_key(event_key, allow_custom=allow_custom)
     ch = (channel or "").strip().lower()
     if ch not in CHANNELS:
         raise ValueError(f"Unsupported channel: {channel}")
@@ -445,18 +454,22 @@ def resolve_template(
     if platform_tpl is not None:
         return platform_tpl
 
-    return StarterTemplateFallback(canonical_key, ch, organization_id=org_id)
+    if canonical_key in STARTER_LIBRARY:
+        return StarterTemplateFallback(canonical_key, ch, organization_id=org_id)
+    return None
 
 
 def list_catalog_matrix(org_id: Optional[uuid.UUID]) -> List[Dict[str, Any]]:
-    """Returns resolved template status per (event_key, channel) for dashboard rendering."""
+    """Returns resolved template status per (event_key, channel) including custom templates."""
     rows: List[Dict[str, Any]] = []
+    seen: set[Tuple[str, str]] = set()
     for key, meta in EVENT_CATALOG.items():
         for ch in CHANNELS:
             tpl = resolve_template(org_id, key, ch)
             source = "starter"
             if getattr(tpl, "id", None) is not None:
                 source = "tenant_override" if tpl.organization_id else "platform_default"
+            seen.add((key, ch))
             rows.append(
                 {
                     "event_key": key,
@@ -467,6 +480,44 @@ def list_catalog_matrix(org_id: Optional[uuid.UUID]) -> List[Dict[str, Any]]:
                     "source": source,
                 }
             )
+
+    # Include any custom templates added by Platform Admin or this Tenant
+    custom_q = MessageTemplate.query.filter(
+        MessageTemplate.is_active.is_(True),
+        ~MessageTemplate.event_key.in_(list(EVENT_CATALOG.keys())),
+    )
+    if org_id is None:
+        custom_q = custom_q.filter(MessageTemplate.organization_id.is_(None))
+    else:
+        custom_q = custom_q.filter(
+            (MessageTemplate.organization_id == org_id) | MessageTemplate.organization_id.is_(None)
+        )
+    custom_rows = custom_q.order_by(
+        MessageTemplate.event_key.asc(),
+        MessageTemplate.channel.asc(),
+        MessageTemplate.version.desc(),
+    ).all()
+    selected_custom: Dict[Tuple[str, str], MessageTemplate] = {}
+    for tpl in custom_rows:
+        pair = (tpl.event_key, tpl.channel)
+        if pair in seen:
+            continue
+        existing = selected_custom.get(pair)
+        if existing is None or (tpl.organization_id is not None and existing.organization_id is None):
+            selected_custom[pair] = tpl
+    for (event_key, ch), tpl in selected_custom.items():
+        seen.add((event_key, ch))
+        source = "tenant_override" if tpl.organization_id else "platform_default"
+        rows.append(
+            {
+                "event_key": event_key,
+                "event_label": event_key.replace("_", " ").title(),
+                "category": tpl.meta_category or "transactional",
+                "channel": ch,
+                "template": tpl,
+                "source": source,
+            }
+        )
     return rows
 
 
@@ -484,9 +535,10 @@ def save_template(
     meta_category: Optional[str] = None,
     meta_status: Optional[str] = None,
     include_policy_footer: bool = True,
+    allow_custom: bool = False,
 ) -> MessageTemplate:
     """Creates/updates a versioned tenant override or platform default after SSTI validation."""
-    canonical_key = normalize_event_key(event_key)
+    canonical_key = normalize_event_key(event_key, allow_custom=allow_custom)
     ch = (channel or "").strip().lower()
     if ch not in CHANNELS:
         raise ValueError(f"Unsupported channel: {channel}")
@@ -528,8 +580,9 @@ def save_template(
     clean_meta_cat = None
     clean_meta_status = None
     clean_meta_name = (meta_template_name or "").strip() or None
+    default_meta_cat = EVENT_CATALOG.get(canonical_key, {}).get("meta_category", "utility")
     if ch == "whatsapp":
-        clean_meta_cat = (meta_category or EVENT_CATALOG[canonical_key]["meta_category"]).strip().lower()
+        clean_meta_cat = (meta_category or default_meta_cat).strip().lower()
         if clean_meta_cat not in META_CATEGORIES:
             raise ValueError(f"Invalid Meta category: {meta_category}")
         if meta_status in ("pending", "approved", "rejected", "not_submitted"):
@@ -541,6 +594,7 @@ def save_template(
     if clean_url_var and clean_url_var not in ALLOWED_TEMPLATE_VARIABLES:
         raise ValueError(f"Disallowed action URL variable: {clean_url_var}")
 
+    schema_vars = list(EVENT_CATALOG[canonical_key]["variables"]) if canonical_key in EVENT_CATALOG else sorted(ALLOWED_TEMPLATE_VARIABLES)
     tpl = MessageTemplate(
         organization_id=org_id,
         event_key=canonical_key,
@@ -550,7 +604,7 @@ def save_template(
         body=body.strip(),
         action_button_label=(action_button_label or "").strip() or None,
         action_button_url_var=clean_url_var,
-        variable_schema=list(EVENT_CATALOG[canonical_key]["variables"]),
+        variable_schema=schema_vars,
         version=next_ver,
         is_active=True,
         meta_template_name=clean_meta_name,
@@ -667,8 +721,14 @@ def submit_whatsapp_template_to_meta(
         raise ValueError("No verified WhatsApp sender identity configured for this tenant.")
 
     identity, creds = resolved
-    waba_id = (creds.get("waba_id") or identity.value or "").strip()
-    token = (creds.get("access_token") or "").strip()
+    waba_id = (
+        creds.get("waba_id")
+        or creds.get("whatsapp_waba_id")
+        or creds.get("whatsapp_phone_number_id")
+        or identity.value
+        or ""
+    ).strip()
+    token = (creds.get("access_token") or creds.get("whatsapp_access_token") or "").strip()
     if not waba_id or not token:
         raise ValueError("Tenant WhatsApp credentials (waba_id and access_token) are incomplete.")
 
@@ -701,8 +761,14 @@ def sync_whatsapp_template_status(
         raise ValueError("No verified WhatsApp sender identity configured for this tenant.")
 
     identity, creds = resolved
-    waba_id = (creds.get("waba_id") or identity.value or "").strip()
-    token = (creds.get("access_token") or "").strip()
+    waba_id = (
+        creds.get("waba_id")
+        or creds.get("whatsapp_waba_id")
+        or creds.get("whatsapp_phone_number_id")
+        or identity.value
+        or ""
+    ).strip()
+    token = (creds.get("access_token") or creds.get("whatsapp_access_token") or "").strip()
     if not waba_id or not token:
         raise ValueError("Tenant WhatsApp credentials are incomplete.")
 

@@ -148,3 +148,64 @@ def test_policy_versioning_and_acceptance_ledger(app, org_a):
         accepted_types = {r.policy_type: r.policy_version for r in rows}
         assert accepted_types["terms"] == 2
         assert "privacy" in accepted_types
+
+
+def test_custom_template_creation_and_matrix(app, org_a):
+    with app.app_context(), tenant_context(org_a.id):
+        plat_custom = template_service.save_template(
+            org_id=None,
+            event_key="trek_reminder_24h",
+            channel="email",
+            subject="Reminder for {{ trek_name }}",
+            body="Hi {{ first_name }}, your trek {{ trek_name }} starts tomorrow!",
+            allow_custom=True,
+        )
+        db.session.commit()
+        assert plat_custom.organization_id is None
+        assert plat_custom.event_key == "trek_reminder_24h"
+
+        matrix = template_service.list_catalog_matrix(org_a.id)
+        custom_rows = [r for r in matrix if r["event_key"] == "trek_reminder_24h" and r["channel"] == "email"]
+        assert len(custom_rows) == 1
+        assert custom_rows[0]["source"] == "platform_default"
+
+        template_service.save_template(
+            org_id=org_a.id,
+            event_key="trek_reminder_24h",
+            channel="email",
+            subject="Tenant Override Reminder for {{ trek_name }}",
+            body="Hi {{ first_name }}, bring rain gear for {{ trek_name }}.",
+            allow_custom=True,
+        )
+        db.session.commit()
+
+        matrix2 = template_service.list_catalog_matrix(org_a.id)
+        custom_rows2 = [r for r in matrix2 if r["event_key"] == "trek_reminder_24h" and r["channel"] == "email"]
+        assert len(custom_rows2) == 1
+        assert custom_rows2[0]["source"] == "tenant_override"
+
+
+def test_whatsapp_meta_submit_accepts_ui_credential_keys(app, org_a):
+    with app.app_context(), tenant_context(org_a.id):
+        wa_ident = TenantSenderIdentity.query.filter_by(organization_id=org_a.id, channel="whatsapp").first()
+        wa_ident.credentials_encrypted = sender_identity_service.encrypt_credentials(
+            {"whatsapp_waba_id": "waba_ui_999", "whatsapp_access_token": "tok_ui_secret"}
+        )
+        tpl = template_service.save_template(
+            org_id=org_a.id,
+            event_key="waitlist_offer",
+            channel="whatsapp",
+            body="Hi {{ first_name }}, claim your spot on {{ trek_name }}!",
+            meta_template_name="waitlist_ui_v1",
+            meta_category="utility",
+        )
+        db.session.commit()
+
+        with patch(
+            "app.services.template_service._meta_graph_submit_template",
+            return_value=("meta_ui_123", "pending"),
+        ) as mock_submit:
+            template_service.submit_whatsapp_template_to_meta(tpl, org_a.id)
+            mock_submit.assert_called_once()
+            assert mock_submit.call_args.kwargs["waba_id"] == "waba_ui_999"
+            assert mock_submit.call_args.kwargs["access_token"] == "tok_ui_secret"

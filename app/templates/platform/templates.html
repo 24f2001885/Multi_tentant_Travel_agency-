@@ -5,22 +5,39 @@
 <div class="d-flex justify-content-between align-items-center mb-4">
   <div>
     <h2 class="mb-1">Platform Default Message Templates</h2>
-    <p class="text-muted mb-0">Manage global fallback templates (<code>organization_id = NULL</code>) across all events and channels.</p>
+    <p class="text-muted mb-0">
+      Manage global default messages (<code>organization_id = NULL</code>). The same default messages saved here are sent to all tenants unless a tenant saves its own override.
+    </p>
   </div>
 </div>
 
+<div class="alert alert-info mb-4" role="alert">
+  <strong>How Meta WhatsApp Verification Works:</strong> Saving a template here stores it in TMA Platform only — it does <strong>not</strong> automatically verify it with Meta. To get a WhatsApp template verified by Meta, either:
+  <ul class="mb-0 mt-1">
+    <li><strong>Option 1 (Recommended for Tenants):</strong> Connect a verified WhatsApp Sender Identity (<code>waba_id</code> + <code>access_token</code>) in <em>Sender Identities</em>, save the tenant template with a Meta Template Name, click <strong>Submit Meta</strong>, then click <strong>Sync Status</strong> once Meta approves it.</li>
+    <li><strong>Option 2 (Meta Business Manager):</strong> Create and get the template approved directly inside Meta WhatsApp Manager, enter that exact <code>Meta Template Name</code> here, and set/sync status to <code>approved</code>.</li>
+  </ul>
+</div>
+
 <div class="card shadow-sm mb-4">
-  <div class="card-header bg-white fw-bold">Update Platform Default Template</div>
+  <div class="card-header bg-white fw-bold" id="templateFormTitle" data-default-title="Add or Edit Platform Default Message">
+    Add or Edit Platform Default Message
+  </div>
   <div class="card-body">
-    <form method="POST" action="{{ url_for('platform.platform_templates') }}" class="row g-3">
+    <form method="POST" action="{{ url_for('platform.platform_templates') }}" id="templateEditorForm" class="row g-3">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-      <div class="col-md-4">
-        <label class="form-label fw-semibold">Event</label>
+      <div class="col-md-3">
+        <label class="form-label fw-semibold">System Event</label>
         <select name="event_key" class="form-select" required>
           {% for key, meta in event_catalog.items() %}
             <option value="{{ key }}">{{ meta.label }} ({{ key }})</option>
           {% endfor %}
         </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label fw-semibold">Custom Event Key (Optional)</label>
+        <input type="text" name="custom_event_key" class="form-control" placeholder="e.g. trek_reminder_24h">
+        <div class="form-text">Leave blank to use System Event; lowercase snake_case adds a custom template.</div>
       </div>
       <div class="col-md-2">
         <label class="form-label fw-semibold">Channel</label>
@@ -30,34 +47,67 @@
           <option value="whatsapp">WhatsApp</option>
         </select>
       </div>
-      <div class="col-md-6">
-        <label class="form-label fw-semibold">Email Subject</label>
-        <input type="text" name="subject" class="form-control">
+      <div class="col-md-4">
+        <label class="form-label fw-semibold">Email Subject (Email only)</label>
+        <input type="text" name="subject" class="form-control" placeholder="e.g. Booking Confirmed: {{ '{{' }} trek_name {{ '}}' }}">
       </div>
       <div class="col-12">
-        <label class="form-label fw-semibold">Body</label>
-        <textarea name="body" rows="3" class="form-control font-monospace" required></textarea>
+        <label class="form-label fw-semibold">Default Message Body (Sandboxed Variables Only)</label>
+        <textarea name="body" rows="3" class="form-control font-monospace" required placeholder="Hi {{ '{{' }} first_name {{ '}}' }}, ..."></textarea>
+        <div class="form-text">Allowed variables: <code>{{ allowed_vars | join(', ') }}</code></div>
       </div>
-      <div class="col-md-4">
-        <label class="form-label fw-semibold">Meta Template Name</label>
-        <input type="text" name="meta_template_name" class="form-control">
+      <div class="col-md-3">
+        <label class="form-label fw-semibold">CTA Button Label</label>
+        <input type="text" name="action_button_label" class="form-control" placeholder="View booking / Pay now">
       </div>
-      <div class="col-md-4">
-        <label class="form-label fw-semibold">Meta Status</label>
-        <select name="meta_status" class="form-select">
-          <option value="approved">approved</option>
-          <option value="pending">pending</option>
-          <option value="not_submitted">not_submitted</option>
+      <div class="col-md-3">
+        <label class="form-label fw-semibold">CTA URL Variable</label>
+        <select name="action_button_url_var" class="form-select">
+          <option value="">None</option>
+          <option value="booking_url">booking_url</option>
+          <option value="payment_url">payment_url</option>
+          <option value="invoice_url">invoice_url</option>
+          <option value="ticket_url">ticket_url</option>
+          <option value="reset_url">reset_url</option>
+          <option value="review_url">review_url</option>
         </select>
       </div>
-      <div class="col-md-4 d-flex align-items-end justify-content-end">
-        <button type="submit" class="btn btn-primary">Save Platform Default</button>
+      <div class="col-md-2">
+        <label class="form-label fw-semibold">Meta Template Name</label>
+        <input type="text" name="meta_template_name" class="form-control" placeholder="booking_confirmed_v1">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label fw-semibold">Meta Category</label>
+        <select name="meta_category" class="form-select">
+          <option value="utility">utility</option>
+          <option value="marketing">marketing</option>
+          <option value="authentication">authentication</option>
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label fw-semibold">Meta Status</label>
+        <select name="meta_status" class="form-select">
+          <option value="not_submitted">not_submitted</option>
+          <option value="pending">pending</option>
+          <option value="approved">approved</option>
+        </select>
+      </div>
+      <div class="col-12 d-flex justify-content-between align-items-center">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="include_policy_footer" id="incPlatformFooter" checked>
+          <label class="form-check-label" for="incPlatformFooter">Include active Policy & Unsubscribe links in footer</label>
+        </div>
+        <div class="d-flex gap-2">
+          <button type="button" id="templateFormReset" class="btn btn-outline-secondary">Reset / New</button>
+          <button type="submit" class="btn btn-primary">Save Default Message</button>
+        </div>
       </div>
     </form>
   </div>
 </div>
 
 <div class="card shadow-sm">
+  <div class="card-header bg-white fw-bold">All Platform Default Messages (Shared Across All Tenants)</div>
   <div class="table-responsive">
     <table class="table table-hover align-middle mb-0">
       <thead class="table-light">
@@ -65,20 +115,63 @@
           <th>Event</th>
           <th>Channel</th>
           <th>Version</th>
-          <th>Subject / Body</th>
+          <th>Subject / Default Message Body</th>
+          <th>Meta Status</th>
+          <th class="text-end">Action</th>
         </tr>
       </thead>
       <tbody>
         {% for row in matrix %}
+        {% set tpl = row.template %}
+        {% set edit_payload = {
+          'event_key': row.event_key,
+          'channel': row.channel,
+          'subject': tpl.subject or '',
+          'body': tpl.body or '',
+          'action_button_label': tpl.action_button_label or '',
+          'action_button_url_var': tpl.action_button_url_var or '',
+          'meta_template_name': tpl.meta_template_name or '',
+          'meta_category': tpl.meta_category or 'utility',
+          'meta_status': tpl.meta_status or 'not_submitted',
+          'include_policy_footer': tpl.include_policy_footer if tpl.include_policy_footer is not none else true
+        } %}
         <tr>
-          <td><code>{{ row.event_key }}</code></td>
+          <td>
+            <div class="fw-semibold">{{ row.event_label }}</div>
+            <code class="small text-muted">{{ row.event_key }}</code>
+          </td>
           <td><span class="badge bg-secondary text-uppercase">{{ row.channel }}</span></td>
-          <td>v{{ row.template.version }}</td>
-          <td class="small">{{ row.template.subject or '' }} — {{ row.template.body }}</td>
+          <td>v{{ tpl.version }}</td>
+          <td class="small">
+            {% if tpl.subject %}<div class="fw-semibold">{{ tpl.subject }}</div>{% endif %}
+            <div class="text-muted">{{ tpl.body }}</div>
+          </td>
+          <td>
+            {% if row.channel == 'whatsapp' %}
+              {% set ms = tpl.meta_status or 'not_submitted' %}
+              <span class="badge bg-{{ 'success' if ms == 'approved' else ('warning text-dark' if ms == 'pending' else 'secondary') }}">
+                {{ ms }}
+              </span>
+              {% if tpl.meta_template_name %}<div><code class="small">{{ tpl.meta_template_name }}</code></div>{% endif %}
+            {% else %}
+              <span class="text-muted small">N/A</span>
+            {% endif %}
+          </td>
+          <td class="text-end">
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-primary js-edit-template"
+              data-template="{{ edit_payload | tojson | forceescape }}"
+            >Edit</button>
+          </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/template_editor.js') }}"></script>
 {% endblock %}

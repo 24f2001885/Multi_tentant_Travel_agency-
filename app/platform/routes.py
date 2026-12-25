@@ -634,16 +634,24 @@ def platform_templates() -> Any:
 
     admin = current_platform_admin()
     with tenant_bypass():
+        template_service.ensure_platform_default_templates()
         if request.method == "POST":
+            custom_event_key = request.form.get("custom_event_key", "").strip()
+            event_key = custom_event_key or request.form.get("event_key", "").strip()
             try:
                 tpl = template_service.save_template(
                     org_id=None,
-                    event_key=request.form.get("event_key", "").strip(),
+                    event_key=event_key,
                     channel=request.form.get("channel", "").strip(),
                     subject=request.form.get("subject", "").strip() or None,
                     body=request.form.get("body", "").strip(),
+                    action_button_label=request.form.get("action_button_label", "").strip() or None,
+                    action_button_url_var=request.form.get("action_button_url_var", "").strip() or None,
                     meta_template_name=request.form.get("meta_template_name", "").strip() or None,
+                    meta_category=request.form.get("meta_category", "").strip() or None,
                     meta_status=request.form.get("meta_status", "").strip() or None,
+                    include_policy_footer=request.form.get("include_policy_footer") in ("on", "true", "1", "yes"),
+                    allow_custom=bool(custom_event_key),
                 )
                 db.session.commit()
                 flash(f"Saved platform default template {tpl.event_key} ({tpl.channel}, v{tpl.version}).", "success")
@@ -658,6 +666,7 @@ def platform_templates() -> Any:
         admin=admin,
         matrix=matrix,
         event_catalog=template_service.EVENT_CATALOG,
+        allowed_vars=sorted(template_service.ALLOWED_TEMPLATE_VARIABLES),
     )
 
 

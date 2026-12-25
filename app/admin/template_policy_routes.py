@@ -22,7 +22,8 @@ from app.services import notification_service, policy_service, template_service
 @protected_capability_required
 def templates_list():
     if request.method == "POST":
-        event_key = request.form.get("event_key", "").strip()
+        custom_event_key = request.form.get("custom_event_key", "").strip()
+        event_key = custom_event_key or request.form.get("event_key", "").strip()
         channel = request.form.get("channel", "").strip()
         subject = request.form.get("subject", "").strip() or None
         body = request.form.get("body", "").strip()
@@ -44,6 +45,7 @@ def templates_list():
                 meta_template_name=meta_template_name,
                 meta_category=meta_category,
                 include_policy_footer=include_policy_footer,
+                allow_custom=bool(custom_event_key),
             )
             db.session.commit()
             flash(f"Saved tenant override for {tpl.event_key} ({tpl.channel}, v{tpl.version}).", "success")

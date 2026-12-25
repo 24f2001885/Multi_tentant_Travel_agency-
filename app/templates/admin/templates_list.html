@@ -7,22 +7,30 @@
       <div class="d-flex justify-content-between align-items-center mb-4">
         <div>
           <h2 class="mb-1">Message Templates & Triggers</h2>
-          <p class="text-muted mb-0">Customize tenant overrides per event and channel, preview safely with sample data, and manage Meta WhatsApp approvals.</p>
+          <p class="text-muted mb-0">Default platform messages apply automatically to all tenants. Use <strong>Edit</strong> on any row below to customize a tenant override or add a custom event template.</p>
         </div>
       </div>
 
+      <div class="alert alert-info mb-4" role="alert">
+        <strong>Meta WhatsApp Verification:</strong> Saving a template here does <strong>not</strong> verify it on Meta automatically. Connect and verify your WhatsApp Sender Identity (<code>waba_id</code> + <code>access_token</code>) under <em>Sender Identities</em>, save a WhatsApp template override with a Meta Template Name, then click <strong>Submit Meta</strong> (or create &amp; approve the same template name in Meta WhatsApp Manager) and click <strong>Sync Status</strong> to sync <code>approved</code> status.
+      </div>
+
       <div class="card shadow-sm mb-4">
-        <div class="card-header bg-white fw-bold">Create / Override Template</div>
+        <div class="card-header bg-white fw-bold" id="templateFormTitle" data-default-title="Create / Edit Template Override">Create / Edit Template Override</div>
         <div class="card-body">
-          <form method="POST" action="{{ url_for('admin.templates_list') }}" class="row g-3">
+          <form method="POST" action="{{ url_for('admin.templates_list') }}" id="templateEditorForm" class="row g-3">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-            <div class="col-md-4">
+            <div class="col-md-3">
               <label class="form-label fw-semibold">System Event</label>
               <select name="event_key" class="form-select" required>
                 {% for key, meta in event_catalog.items() %}
                   <option value="{{ key }}">{{ meta.label }} ({{ key }})</option>
                 {% endfor %}
               </select>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label fw-semibold">Custom Event Key (Optional)</label>
+              <input type="text" name="custom_event_key" class="form-control" placeholder="e.g. trek_reminder_24h">
             </div>
             <div class="col-md-2">
               <label class="form-label fw-semibold">Channel</label>
@@ -32,7 +40,7 @@
                 <option value="whatsapp">WhatsApp</option>
               </select>
             </div>
-            <div class="col-md-6">
+            <div class="col-md-4">
               <label class="form-label fw-semibold">Email Subject (Email only)</label>
               <input type="text" name="subject" class="form-control" placeholder="e.g. Booking Confirmed: {{ '{{' }} trek_name {{ '}}' }}">
             </div>
@@ -74,7 +82,10 @@
                 <input class="form-check-input" type="checkbox" name="include_policy_footer" id="incFooter" checked>
                 <label class="form-check-label" for="incFooter">Include active Policy & Unsubscribe links in footer</label>
               </div>
-              <button type="submit" class="btn btn-primary">Save Tenant Override</button>
+              <div class="d-flex gap-2">
+                <button type="button" id="templateFormReset" class="btn btn-outline-secondary">Reset</button>
+                <button type="submit" class="btn btn-primary">Save Tenant Override</button>
+              </div>
             </div>
           </form>
         </div>
@@ -128,8 +139,25 @@
                   {% endif %}
                 </td>
                 <td>
-                  {% if row.source == 'tenant_override' and tpl.id %}
-                    <div class="d-flex flex-wrap gap-1">
+                  {% set edit_payload = {
+                    'event_key': row.event_key,
+                    'channel': row.channel,
+                    'subject': tpl.subject or '',
+                    'body': tpl.body or '',
+                    'action_button_label': tpl.action_button_label or '',
+                    'action_button_url_var': tpl.action_button_url_var or '',
+                    'meta_template_name': tpl.meta_template_name or '',
+                    'meta_category': tpl.meta_category or 'utility',
+                    'meta_status': tpl.meta_status or 'not_submitted',
+                    'include_policy_footer': tpl.include_policy_footer if tpl.include_policy_footer is not none else true
+                  } %}
+                  <div class="d-flex flex-wrap gap-1">
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-outline-primary js-edit-template"
+                      data-template="{{ edit_payload | tojson | forceescape }}"
+                    >Edit</button>
+                    {% if row.source == 'tenant_override' and tpl.id %}
                       <form method="POST" action="{{ url_for('admin.templates_test_send', id=tpl.id) }}" class="d-inline">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                         <button type="submit" class="btn btn-sm btn-outline-primary">Test Send</button>
@@ -144,10 +172,8 @@
                           <button type="submit" class="btn btn-sm btn-outline-secondary">Sync Status</button>
                         </form>
                       {% endif %}
-                    </div>
-                  {% else %}
-                    <span class="text-muted small">Save override to customize / test</span>
-                  {% endif %}
+                    {% endif %}
+                  </div>
                 </td>
               </tr>
               {% endfor %}
@@ -156,4 +182,8 @@
         </div>
       </div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="{{ url_for('static', filename='js/template_editor.js') }}"></script>
 {% endblock %}
