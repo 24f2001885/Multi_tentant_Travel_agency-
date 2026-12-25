@@ -478,14 +478,73 @@ def audit_logs() -> Any:
     return render_template("platform/audit_logs.html", admin=admin, logs=logs)
 
 
-@platform_bp.route("/sender-identities", methods=["GET"])
-@platform_root_bp.route("/sender-identities", methods=["GET"])
+@platform_bp.route("/sender-identities", methods=["GET", "POST"])
+@platform_root_bp.route("/sender-identities", methods=["GET", "POST"])
 @platform_admin_required
 def sender_identities() -> Any:
-    """Platform Admin control plane for reviewing, verifying, editing, revoking, and reassigning sender identities."""
+    """Platform Admin control plane for creating, reviewing, verifying, editing, revoking, and reassigning sender identities."""
     from app.models.tenant_sender_identity import TenantSenderIdentity
+    from app.services import sender_identity_service
     admin = current_platform_admin()
     with tenant_bypass():
+        if request.method == "POST":
+            org_id_raw = request.form.get("organization_id", "").strip()
+            try:
+                org_id = uuid.UUID(org_id_raw)
+            except (ValueError, TypeError):
+                flash("Please select a valid target organization.", "danger")
+                return redirect(url_for("platform.sender_identities"))
+
+            target_org = db.session.get(Organization, org_id)
+            if not target_org:
+                flash("Selected organization does not exist.", "danger")
+                return redirect(url_for("platform.sender_identities"))
+
+            channel = request.form.get("channel", "").strip().lower()
+            kind = request.form.get("kind", "").strip().lower()
+            value = request.form.get("value", "").strip()
+            verify_now = request.form.get("verify_immediately") in ("1", "true", "on", "yes")
+            default_cat = request.form.get("default_category", "").strip().lower() or None
+            notes = request.form.get("notes", "").strip() or None
+
+            creds = {}
+            if channel == "email":
+                if request.form.get("sendgrid_api_key", "").strip():
+                    creds["sendgrid_api_key"] = request.form.get("sendgrid_api_key", "").strip()
+            elif channel == "sms":
+                if request.form.get("twilio_account_sid", "").strip():
+                    creds["twilio_account_sid"] = request.form.get("twilio_account_sid", "").strip()
+                if request.form.get("twilio_auth_token", "").strip():
+                    creds["twilio_auth_token"] = request.form.get("twilio_auth_token", "").strip()
+            elif channel == "whatsapp":
+                if request.form.get("whatsapp_access_token", "").strip():
+                    creds["whatsapp_access_token"] = request.form.get("whatsapp_access_token", "").strip()
+                if request.form.get("whatsapp_phone_number_id", "").strip():
+                    creds["whatsapp_phone_number_id"] = request.form.get("whatsapp_phone_number_id", "").strip()
+
+            try:
+                created = sender_identity_service.platform_create_identity(
+                    organization_id=target_org.id,
+                    platform_admin=admin,
+                    channel=channel,
+                    kind=kind,
+                    value=value,
+                    credentials=creds or None,
+                    verify_immediately=verify_now,
+                    default_category=default_cat,
+                    notes=notes,
+                )
+                db.session.commit()
+                status_label = "verified" if created.status == "verified" else "pending"
+                flash(
+                    f"Created {status_label} {created.channel} sender identity '{created.value}' for {target_org.name}.",
+                    "success",
+                )
+                return redirect(url_for("platform.sender_identities"))
+            except sender_identity_service.SenderIdentityError as err:
+                db.session.rollback()
+                flash(str(err), "danger")
+
         identities = TenantSenderIdentity.query.order_by(TenantSenderIdentity.created_at.desc()).all()
         orgs = Organization.query.order_by(Organization.name.asc()).all()
     return render_template("platform/sender_identities.html", admin=admin, identities=identities, orgs=orgs)

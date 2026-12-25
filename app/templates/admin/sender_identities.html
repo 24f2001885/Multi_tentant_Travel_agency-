@@ -17,7 +17,7 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <div class="mb-3">
             <label class="form-label fw-semibold small">Channel</label>
-            <select name="channel" class="form-select" required>
+            <select name="channel" id="adminChannelSelect" class="form-select" required>
               <option value="email">Email</option>
               <option value="sms">SMS</option>
               <option value="whatsapp">WhatsApp</option>
@@ -25,11 +25,11 @@
           </div>
           <div class="mb-3">
             <label class="form-label fw-semibold small">Identity Kind</label>
-            <select name="kind" class="form-select" required>
-              <option value="email_from">Email From Address</option>
-              <option value="sms_number">SMS Phone Number (E.164)</option>
-              <option value="whatsapp_phone_id">WhatsApp Phone Number ID</option>
-              <option value="whatsapp_waba_id">WhatsApp Business Account ID</option>
+            <select name="kind" id="adminKindSelect" class="form-select" required>
+              <option value="email_from" data-channel="email">Email From Address</option>
+              <option value="sms_number" data-channel="sms">SMS Phone Number (E.164)</option>
+              <option value="whatsapp_phone_id" data-channel="whatsapp">WhatsApp Phone Number ID</option>
+              <option value="whatsapp_waba_id" data-channel="whatsapp">WhatsApp Business Account ID</option>
             </select>
           </div>
           <div class="mb-3">
@@ -38,11 +38,14 @@
           </div>
           <div class="mb-3">
             <label class="form-label fw-semibold small">Provider Token / Key (Optional, stored encrypted)</label>
-            <input type="password" name="whatsapp_access_token" class="form-control mb-2" placeholder="Meta Access Token (WhatsApp)">
+            <input type="password" name="sendgrid_api_key" class="form-control mb-2" placeholder="SendGrid API Key (Email)">
+            <input type="text" name="twilio_account_sid" class="form-control mb-2" placeholder="Twilio Account SID (SMS)">
             <input type="password" name="twilio_auth_token" class="form-control mb-2" placeholder="Twilio Auth Token (SMS)">
-            <input type="password" name="sendgrid_api_key" class="form-control" placeholder="SendGrid API Key (Email)">
+            <input type="text" name="whatsapp_phone_number_id" class="form-control mb-2" placeholder="WhatsApp Phone Number ID (WhatsApp)">
+            <input type="password" name="whatsapp_access_token" class="form-control" placeholder="Meta Access Token (WhatsApp)">
           </div>
-          <button type="submit" class="btn btn-primary w-100">Submit Identity Request</button>
+          <button type="submit" class="btn btn-primary w-100">Request Sender Identity</button>
+          <div class="form-text mt-2">New requests enter <strong>Pending</strong> status until approved by Platform Admin.</div>
         </form>
       </div>
     </div>
@@ -109,4 +112,28 @@
     </div>
   </div>
 </div>
+
+<script>
+(function() {
+  const chSel = document.getElementById('adminChannelSelect');
+  const kdSel = document.getElementById('adminKindSelect');
+  if (!chSel || !kdSel) return;
+  function syncKinds() {
+    const ch = chSel.value;
+    let firstMatch = null;
+    Array.from(kdSel.options).forEach(opt => {
+      const match = opt.dataset.channel === ch;
+      opt.hidden = !match;
+      opt.disabled = !match;
+      if (match && !firstMatch) firstMatch = opt.value;
+    });
+    const selectedOpt = kdSel.options[kdSel.selectedIndex];
+    if (!selectedOpt || selectedOpt.disabled) {
+      if (firstMatch) kdSel.value = firstMatch;
+    }
+  }
+  chSel.addEventListener('change', syncKinds);
+  syncKinds();
+})();
+</script>
 {% endblock %}

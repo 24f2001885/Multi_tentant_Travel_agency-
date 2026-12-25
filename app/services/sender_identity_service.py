@@ -205,6 +205,84 @@ def verify_sms_otp_challenge(identity: TenantSenderIdentity, otp_code: str) -> b
     return True
 
 
+def platform_create_identity(
+    organization_id: uuid.UUID,
+    platform_admin: PlatformAdmin,
+    channel: str,
+    kind: str,
+    value: str,
+    credentials: Optional[Dict[str, Any]] = None,
+    verify_immediately: bool = True,
+    default_category: Optional[str] = None,
+    notes: Optional[str] = None,
+) -> TenantSenderIdentity:
+    """Allows Platform Admin to directly create (and optionally verify) a TenantSenderIdentity."""
+    ch = (channel or "").strip().lower()
+    kd = (kind or "").strip().lower()
+    val = (value or "").strip()
+
+    if ch not in VALID_CHANNELS:
+        raise SenderIdentityError(f"Unsupported channel '{channel}'.")
+    if kd not in VALID_KINDS_BY_CHANNEL[ch]:
+        raise SenderIdentityError(f"Kind '{kind}' is invalid for channel '{ch}'.")
+    if not val:
+        raise SenderIdentityError("Sender identity value is required.")
+
+    other_org = TenantSenderIdentity.query.filter(
+        TenantSenderIdentity.channel == ch,
+        TenantSenderIdentity.kind == kd,
+        TenantSenderIdentity.value == val,
+        TenantSenderIdentity.status != "revoked",
+        TenantSenderIdentity.organization_id != organization_id,
+    ).first()
+    if other_org:
+        raise SenderIdentityError("This sender identity is already claimed by another organization.")
+
+    same_org_dup = TenantSenderIdentity.query.filter(
+        TenantSenderIdentity.organization_id == organization_id,
+        TenantSenderIdentity.channel == ch,
+        TenantSenderIdentity.kind == kd,
+        TenantSenderIdentity.value == val,
+        TenantSenderIdentity.status != "revoked",
+    ).first()
+    if same_org_dup:
+        raise SenderIdentityError("This sender identity already exists for this organization.")
+
+    meta: Dict[str, Any] = {"created_by_platform_admin": platform_admin.email}
+    if ch == "email":
+        meta["dns_check"] = check_email_dns(val)
+    if notes:
+        meta["platform_notes"] = notes.strip()
+
+    now = datetime.now(timezone.utc)
+    identity = TenantSenderIdentity(
+        id=uuid.uuid4(),
+        organization_id=organization_id,
+        channel=ch,
+        kind=kd,
+        value=val,
+        status="verified" if verify_immediately else "pending",
+        verified_at=now if verify_immediately else None,
+        approved_by_platform_admin_id=platform_admin.id if verify_immediately else None,
+        credentials_encrypted=encrypt_credentials(credentials),
+        verification_metadata=meta,
+    )
+    db.session.add(identity)
+    db.session.flush()
+
+    PlatformAccessLog.record(
+        platform_admin_id=platform_admin.id,
+        organization_id=organization_id,
+        action=f"sender_identity.create:{ch}:{val}",
+    )
+
+    if verify_immediately and default_category:
+        set_default_identity(identity, category=default_category)
+
+    db.session.flush()
+    return identity
+
+
 def platform_verify_identity(
     identity: TenantSenderIdentity,
     platform_admin: PlatformAdmin,

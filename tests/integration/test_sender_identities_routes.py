@@ -128,3 +128,77 @@ def test_cross_tenant_sender_identity_isolation(client_a, client_b, org_a, org_b
         data={"default_category": "all"},
     )
     assert resp_mut_b.status_code == 404
+
+
+def test_platform_admin_can_create_sender_identity_for_tenant(
+    client_a, client_platform, org_a, org_b, platform_admin, make_user
+):
+    """Platform Admin can directly create (and optionally verify) a sender identity for any tenant."""
+    from app.services import sender_identity_service
+
+    with tenant_bypass():
+        admin_a = make_user(org_a, role="admin", email="plat_create_admin_a@a.example.com")
+        db.session.get(Organization, org_a.id).tenant_admin_user_id = admin_a.id
+        db.session.commit()
+
+    with client_platform.session_transaction() as sess:
+        sess["platform_admin_id"] = str(platform_admin.id)
+
+    # 1. Platform Admin creates a verified SMS identity with default_category='all' and encrypted creds
+    resp_create = client_platform.post(
+        "/platform/sender-identities",
+        data={
+            "organization_id": str(org_a.id),
+            "channel": "sms",
+            "kind": "sms_number",
+            "value": "+919876500001",
+            "twilio_account_sid": "AC_test_platform_123",
+            "twilio_auth_token": "tok_secret_xyz",
+            "verify_immediately": "1",
+            "default_category": "all",
+            "notes": "Provisioned by platform operator",
+        },
+        follow_redirects=True,
+    )
+    assert resp_create.status_code == 200
+    assert b"Created verified sms sender identity" in resp_create.data
+
+    with tenant_bypass():
+        created = TenantSenderIdentity.query.filter_by(
+            organization_id=org_a.id, value="+919876500001"
+        ).first()
+        assert created is not None
+        assert created.status == "verified"
+        assert created.is_default is True
+        assert created.default_category == "all"
+        creds = sender_identity_service.decrypt_credentials(created.credentials_encrypted)
+        assert creds["twilio_account_sid"] == "AC_test_platform_123"
+        assert creds["twilio_auth_token"] == "tok_secret_xyz"
+
+        audit = PlatformAccessLog.query.filter_by(
+            organization_id=org_a.id,
+            action="sender_identity.create:sms:+919876500001",
+        ).first()
+        assert audit is not None
+
+    # 2. Duplicate claim for another org is rejected cleanly
+    resp_dup = client_platform.post(
+        "/platform/sender-identities",
+        data={
+            "organization_id": str(org_b.id),
+            "channel": "sms",
+            "kind": "sms_number",
+            "value": "+919876500001",
+            "verify_immediately": "1",
+        },
+        follow_redirects=True,
+    )
+    assert resp_dup.status_code == 200
+    assert b"already claimed by another organization" in resp_dup.data
+
+    # 3. Tenant A Admin sees the verified identity created by Platform Admin
+    with client_a.session_transaction() as sess:
+        sess["_user_id"] = str(admin_a.id)
+    resp_tenant = client_a.get("/admin/sender-identities")
+    assert resp_tenant.status_code == 200
+    assert b"+919876500001" in resp_tenant.data

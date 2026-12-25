@@ -4,7 +4,90 @@
 {% block content %}
 <div class="mb-4">
   <h2 class="fw-bold mb-1">Tenant Sender Identities</h2>
-  <p class="text-muted mb-0">Verify ownership, edit, revoke, or reassign per-tenant email, SMS, and WhatsApp senders. All actions are meta-audited.</p>
+  <p class="text-muted mb-0">Create, verify, edit, revoke, or reassign per-tenant email, SMS, and WhatsApp senders. Tenant users submit requests from their console; Platform Admin can create or approve them here. All actions are meta-audited.</p>
+</div>
+
+<div class="card shadow-sm border-0 mb-4">
+  <div class="card-header bg-white py-3">
+    <h5 class="fw-bold mb-0">Create Sender Identity (Platform Admin)</h5>
+  </div>
+  <div class="card-body">
+    <form method="POST" action="{{ url_for('platform.sender_identities') }}" class="row g-3">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="col-md-3">
+        <label class="form-label fw-semibold small">Organization</label>
+        <select name="organization_id" class="form-select" required>
+          <option value="">-- Select Tenant --</option>
+          {% for o in orgs %}
+            <option value="{{ o.id }}">{{ o.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label fw-semibold small">Channel</label>
+        <select name="channel" id="platformChannelSelect" class="form-select" required>
+          <option value="email">Email</option>
+          <option value="sms">SMS</option>
+          <option value="whatsapp">WhatsApp</option>
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label fw-semibold small">Identity Kind</label>
+        <select name="kind" id="platformKindSelect" class="form-select" required>
+          <option value="email_from" data-channel="email">Email From Address</option>
+          <option value="sms_number" data-channel="sms">SMS Phone Number (E.164)</option>
+          <option value="whatsapp_phone_id" data-channel="whatsapp">WhatsApp Phone Number ID</option>
+          <option value="whatsapp_waba_id" data-channel="whatsapp">WhatsApp Business Account ID</option>
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label fw-semibold small">Sender Value</label>
+        <input type="text" name="value" class="form-control" placeholder="noreply@tenant.com / +919876543210 / 100234..." required>
+      </div>
+
+      <div class="col-md-3">
+        <label class="form-label fw-semibold small">Default Category (if verified)</label>
+        <select name="default_category" class="form-select">
+          <option value="">Do not set default</option>
+          <option value="all">All Messages</option>
+          <option value="transactional">Transactional Only</option>
+          <option value="campaign">Campaign Only</option>
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label fw-semibold small">SendGrid API Key (Email)</label>
+        <input type="password" name="sendgrid_api_key" class="form-control" placeholder="Optional">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label fw-semibold small">Twilio SID / Auth Token (SMS)</label>
+        <div class="input-group">
+          <input type="text" name="twilio_account_sid" class="form-control" placeholder="AC... (SID)">
+          <input type="password" name="twilio_auth_token" class="form-control" placeholder="Auth Token">
+        </div>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label fw-semibold small">Meta Token / Phone ID (WA)</label>
+        <div class="input-group">
+          <input type="password" name="whatsapp_access_token" class="form-control" placeholder="Access Token">
+          <input type="text" name="whatsapp_phone_number_id" class="form-control" placeholder="Phone ID">
+        </div>
+      </div>
+
+      <div class="col-md-6">
+        <label class="form-label fw-semibold small">Verification Notes (Optional)</label>
+        <input type="text" name="notes" class="form-control" placeholder="e.g. Verified DNS SPF/DKIM or BSP onboarding">
+      </div>
+      <div class="col-md-3 d-flex align-items-end">
+        <div class="form-check mb-2">
+          <input class="form-check-input" type="checkbox" name="verify_immediately" value="1" id="verifyImmediatelyCheck" checked>
+          <label class="form-check-label small fw-semibold" for="verifyImmediatelyCheck">Verify immediately</label>
+        </div>
+      </div>
+      <div class="col-md-3 d-flex align-items-end justify-content-end">
+        <button type="submit" class="btn btn-primary w-100">Create Sender Identity</button>
+      </div>
+    </form>
+  </div>
 </div>
 
 <div class="card shadow-sm border-0">
@@ -36,6 +119,9 @@
                   <span class="badge bg-warning-subtle text-warning">Pending</span>
                 {% else %}
                   <span class="badge bg-danger-subtle text-danger">Revoked</span>
+                {% endif %}
+                {% if ident.is_default and ident.default_category %}
+                  <span class="badge bg-primary-subtle text-primary ms-1">Default: {{ ident.default_category }}</span>
                 {% endif %}
               </td>
               <td class="text-end pe-3">
@@ -74,4 +160,28 @@
     </div>
   </div>
 </div>
+
+<script>
+(function() {
+  const chSel = document.getElementById('platformChannelSelect');
+  const kdSel = document.getElementById('platformKindSelect');
+  if (!chSel || !kdSel) return;
+  function syncKinds() {
+    const ch = chSel.value;
+    let firstMatch = null;
+    Array.from(kdSel.options).forEach(opt => {
+      const match = opt.dataset.channel === ch;
+      opt.hidden = !match;
+      opt.disabled = !match;
+      if (match && !firstMatch) firstMatch = opt.value;
+    });
+    const selectedOpt = kdSel.options[kdSel.selectedIndex];
+    if (!selectedOpt || selectedOpt.disabled) {
+      if (firstMatch) kdSel.value = firstMatch;
+    }
+  }
+  chSel.addEventListener('change', syncKinds);
+  syncKinds();
+})();
+</script>
 {% endblock %}
