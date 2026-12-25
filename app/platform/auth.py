@@ -9,6 +9,7 @@ import uuid
 
 from flask import g, redirect, request, session, url_for
 
+from app.extensions import db
 from app.models.platform_admin import PlatformAdmin
 from app.tenancy.scoping import tenant_bypass
 
@@ -34,7 +35,7 @@ def current_platform_admin() -> Optional[PlatformAdmin]:
         return None
 
     with tenant_bypass():
-        admin = PlatformAdmin.query.get(admin_uuid)
+        admin = db.session.get(PlatformAdmin, admin_uuid)
 
     if not admin or not admin.is_active:
         session.pop("platform_admin_id", None)

@@ -76,7 +76,7 @@ class PaymentListForBookingResource(Resource):
     method_decorators = [login_required]
 
     def get(self, booking_id):
-        booking = Booking.query.get(booking_id)
+        booking = db.session.get(Booking, booking_id)
         if booking is None:
             return {"error": {"code": "NOT_FOUND", "message": "Booking not found."}}, 404
 

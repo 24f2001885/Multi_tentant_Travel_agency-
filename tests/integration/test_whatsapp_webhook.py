@@ -108,7 +108,7 @@ def test_whatsapp_delivery_receipts_monotonicity(app, org_a, make_user, client_p
     assert resp.status_code == 200
 
     with app.app_context(), tenant_bypass():
-        recip_ref = MessageCampaignRecipient.query.get(recip_id)
+        recip_ref = db.session.get(MessageCampaignRecipient, recip_id)
         assert recip_ref.delivery_status == "delivered"
 
     # Replay stale 'sent' event payload
@@ -142,7 +142,7 @@ def test_whatsapp_delivery_receipts_monotonicity(app, org_a, make_user, client_p
     assert resp_stale.status_code == 200
 
     with app.app_context(), tenant_bypass():
-        recip_ref = MessageCampaignRecipient.query.get(recip_id)
+        recip_ref = db.session.get(MessageCampaignRecipient, recip_id)
         # Did not regress back to sent!
         assert recip_ref.delivery_status == "delivered"
 

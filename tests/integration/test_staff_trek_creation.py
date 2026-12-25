@@ -117,7 +117,7 @@ def test_staff_trek_creation_flow_and_assignment(app, org_a, make_user, client_a
     assert resp_add_day.status_code == 200
 
     with app.app_context(), tenant_context(org_a.id):
-        trek = Trek.query.get(trek_id)
+        trek = db.session.get(Trek, trek_id)
         assert len(trek.itinerary_days) == 1
         assert trek.itinerary_days[0].title == "Day 1: Base camp arrival"
 
@@ -136,7 +136,7 @@ def test_staff_trek_creation_flow_and_assignment(app, org_a, make_user, client_a
 
     # 4. Admin assigns Staff Assignee and transitions status
     with app.app_context(), tenant_context(org_a.id):
-        t = Trek.query.get(trek_id)
+        t = db.session.get(Trek, trek_id)
         t.assigned_staff_id = assignee_profile_id
         t.status = "open"
         db.session.commit()

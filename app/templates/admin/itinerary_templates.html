@@ -1,11 +1,9 @@
 {% extends "shared/base.html" %}
 {% block title %}Itinerary Templates — {{ current_org.name if current_org else 'Admin' }}{% endblock %}
+{% block shell %}{% if layout %}{% include layout %}{% else %}{{ super() }}{% endif %}{% endblock %}
 
 {% block content %}
-<div class="container-fluid">
-  <div class="row">
-    {% include layout %}
-    <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4 py-4">
+<div class="container-fluid py-3">
       <h2 class="mb-1">Itinerary Template Library &amp; Marketplace</h2>
       <p class="text-muted mb-4">Apply curated or purchased templates into any trek as an independent copy, or request a bespoke custom itinerary.</p>
 
@@ -74,7 +72,5 @@
           {% endif %}
         </div>
       </div>
-    </main>
-  </div>
 </div>
 {% endblock %}

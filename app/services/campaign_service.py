@@ -247,7 +247,7 @@ def update_campaign(
 def _get_org(campaign: MessageCampaign) -> Optional[Organization]:
     org = getattr(campaign, "organization", None)
     if not org and campaign.organization_id:
-        org = Organization.query.get(campaign.organization_id)
+        org = db.session.get(Organization, campaign.organization_id)
     return org
 
 

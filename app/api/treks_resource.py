@@ -88,7 +88,7 @@ class TrekListResource(Resource):
 
 class TrekResource(Resource):
     def get(self, id):
-        trek = Trek.query.get(id)
+        trek = db.session.get(Trek, id)
         if trek is None:
             return _error("NOT_FOUND", "Trek not found.", 404)
         return TrekSchema().dump(trek), 200
@@ -97,7 +97,7 @@ class TrekResource(Resource):
         if not current_user.is_authenticated:
             return _error("UNAUTHORIZED", "Login required.", 401)
 
-        trek = Trek.query.get(id)
+        trek = db.session.get(Trek, id)
         if trek is None:
             return _error("NOT_FOUND", "Trek not found.", 404)
 
@@ -147,7 +147,7 @@ class TrekResource(Resource):
         if not current_user.is_authenticated or current_user.role != "admin":
             return _error("FORBIDDEN", "Admin access required.", 403)
 
-        trek = Trek.query.get(id)
+        trek = db.session.get(Trek, id)
         if trek is None:
             return _error("NOT_FOUND", "Trek not found.", 404)
 
@@ -170,7 +170,7 @@ class TrekAssignStaffResource(Resource):
         if not current_user.is_authenticated or current_user.role != "admin":
             return _error("FORBIDDEN", "Admin access required.", 403)
 
-        trek = Trek.query.get(id)
+        trek = db.session.get(Trek, id)
         if trek is None:
             return _error("NOT_FOUND", "Trek not found.", 404)
 
@@ -180,7 +180,7 @@ class TrekAssignStaffResource(Resource):
             staff_id = decode_id(raw_staff_id, kind="staff_id")
         except ValueError as err:
             return _error("VALIDATION_ERROR", str(err), 422)
-        profile = StaffProfile.query.get(staff_id) if staff_id else None
+        profile = db.session.get(StaffProfile, staff_id) if staff_id else None
         if profile is None or profile.approval_status != "approved":
             return _error("INVALID_STAFF", "Staff member must exist and be approved.", 422)
 

@@ -158,7 +158,7 @@ def expire_offers() -> int:
         db.session.commit()
 
         for tid in affected_treks:
-            t = Trek.query.get(tid)
+            t = db.session.get(Trek, tid)
             if t and t.status == "open":
                 on_slots_freed(t)
 

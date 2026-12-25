@@ -41,7 +41,7 @@ class TrekDeparture(TenantScopedMixin, db.Model):
     trek = db.relationship(
         "Trek",
         backref=db.backref("departures", lazy=True, cascade="all, delete-orphan"),
-        lazy="joined",
+        lazy="select",
     )
 
     __table_args__ = (

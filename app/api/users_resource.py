@@ -67,13 +67,13 @@ class UserResource(Resource):
     method_decorators = [role_required("admin")]
 
     def get(self, id):
-        user = User.query.get(id)
+        user = db.session.get(User, id)
         if user is None:
             return _error("NOT_FOUND", "User not found.", 404)
         return UserSchema().dump(user), 200
 
     def put(self, id):
-        user = User.query.get(id)
+        user = db.session.get(User, id)
         if user is None:
             return _error("NOT_FOUND", "User not found.", 404)
 

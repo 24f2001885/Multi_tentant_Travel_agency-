@@ -164,6 +164,10 @@ def create_app(config_object=None) -> Flask:
         scheduler.init_app(app)
     except Exception:
         pass
+    app.config.setdefault(
+        "RATELIMIT_STORAGE_URI",
+        os.environ.get("RATELIMIT_STORAGE_URI") or os.environ.get("REDIS_URL") or "memory://",
+    )
     limiter.init_app(app)
 
     # 4. URL Map Converters (Register BEFORE any blueprints)

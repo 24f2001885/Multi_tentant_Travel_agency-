@@ -7,6 +7,7 @@ from flask_restful import Resource
 
 from app.api.serializers import encode_id
 from app.auth.decorators import role_required
+from app.extensions import db
 from app.models import Booking, StaffProfile, Trek, User
 from app.services import history_service
 
@@ -36,7 +37,7 @@ class StaffStatsResource(Resource):
         if current_user.role != "admin" and not is_self:
             abort(403)
 
-        profile = StaffProfile.query.get(staff_id)
+        profile = db.session.get(StaffProfile, staff_id)
         if profile is None:
             abort(404)
 
@@ -59,7 +60,7 @@ class TrekkerStatsResource(Resource):
         if current_user.role != "admin" and current_user.id != user_id:
             abort(403)
 
-        user = User.query.get(user_id)
+        user = db.session.get(User, user_id)
         if user is None:
             abort(404)
 

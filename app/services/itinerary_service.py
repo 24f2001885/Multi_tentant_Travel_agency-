@@ -293,7 +293,7 @@ def render_pdf(trek: Trek) -> bytes:
     from app.services import branding_service
 
     days = get_itinerary(trek)
-    org = Organization.query.get(trek.organization_id)
+    org = db.session.get(Organization, trek.organization_id)
     brand_ctx = branding_service.get_pdf_brand_context(trek.organization_id)
 
     html_content = render_template(

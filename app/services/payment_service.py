@@ -79,7 +79,7 @@ def settle_via_route(payment: Payment) -> None:
     Transfers net funds to the tenant's linked Razorpay Route account.
     If disabled or unconfigured, logs a warning and leaves transfer_status NULL.
     """
-    org = Organization.query.get(payment.organization_id)
+    org = db.session.get(Organization, payment.organization_id)
     if not route_settlement_enabled(org):
         logger.warning(
             "Route settlement skipped for payment %s: commission or route account unconfigured.",
@@ -197,7 +197,7 @@ def confirm_payment(
     if payment.status != "initiated":
         return payment
 
-    booking = Booking.query.get(payment.booking_id)
+    booking = db.session.get(Booking, payment.booking_id)
     if not booking:
         raise ValueError(f"Booking {payment.booking_id} not found for payment {payment.id}")
 
@@ -208,8 +208,14 @@ def confirm_payment(
 
     departure = None
     if getattr(booking, "departure_id", None):
+        from sqlalchemy.orm import lazyload
         from app.models.trek_departure import TrekDeparture
-        departure = TrekDeparture.query.with_for_update().filter_by(id=booking.departure_id).first()
+        departure = (
+            TrekDeparture.query.options(lazyload(TrekDeparture.trek))
+            .with_for_update()
+            .filter_by(id=booking.departure_id)
+            .first()
+        )
 
     current_org = getattr(g, "organization_id", None)
     if current_org and trek.organization_id != current_org:
@@ -244,7 +250,7 @@ def confirm_payment(
             # Coupon redemption
             if booking.coupon_id:
                 from app.models.coupon import Coupon
-                cp = Coupon.query.get(booking.coupon_id)
+                cp = db.session.get(Coupon, booking.coupon_id)
                 if cp:
                     base_price = Decimal(str(trek.price)) * Decimal(str(slot_count))
                     discount = max(Decimal("0.00"), base_price - Decimal(str(payment.amount)))
@@ -417,8 +423,14 @@ def confirm_manual_booking(booking: Booking, signer) -> Booking:
 
     departure = None
     if getattr(booking, "departure_id", None):
+        from sqlalchemy.orm import lazyload
         from app.models.trek_departure import TrekDeparture
-        departure = TrekDeparture.query.with_for_update().filter_by(id=booking.departure_id).first()
+        departure = (
+            TrekDeparture.query.options(lazyload(TrekDeparture.trek))
+            .with_for_update()
+            .filter_by(id=booking.departure_id)
+            .first()
+        )
 
     slot_count = booking.slot_count or 1
     avail = departure.available_slots if departure is not None else trek.available_slots
@@ -515,8 +527,14 @@ def cancel_booking(
     if trek:
         dep = None
         if getattr(booking, "departure_id", None):
+            from sqlalchemy.orm import lazyload
             from app.models.trek_departure import TrekDeparture
-            dep = TrekDeparture.query.with_for_update().filter_by(id=booking.departure_id).first()
+            dep = (
+                TrekDeparture.query.options(lazyload(TrekDeparture.trek))
+                .with_for_update()
+                .filter_by(id=booking.departure_id)
+                .first()
+            )
         _increment_slots(trek, slot_count, departure=dep)
 
     db.session.commit()

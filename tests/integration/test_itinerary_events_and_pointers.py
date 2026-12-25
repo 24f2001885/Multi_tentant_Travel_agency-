@@ -76,7 +76,7 @@ def test_itinerary_events_facts_and_day_pointers_flow(app, org_a, make_user, cli
 
     # Retrieve Day 1 ID
     with app.app_context(), tenant_context(org_a.id):
-        trek_ref = Trek.query.get(trek_id)
+        trek_ref = db.session.get(Trek, trek_id)
         assert len(trek_ref.itinerary_days) == 1
         d1 = trek_ref.itinerary_days[0]
         assert d1.day_number == 1
@@ -123,7 +123,7 @@ def test_itinerary_events_facts_and_day_pointers_flow(app, org_a, make_user, cli
 
     # Verify elements in DB
     with app.app_context(), tenant_context(org_a.id):
-        trek_ref = Trek.query.get(trek_id)
+        trek_ref = db.session.get(Trek, trek_id)
         d1 = trek_ref.itinerary_days[0]
         assert len(d1.elements) == 2
         assert d1.elements[0].title == "Morning Briefing & Gear Inspection"

@@ -4,6 +4,7 @@ Verifies idempotent activation of Tenant Zero & Apex Altitude on production subd
 """
 
 import os
+from app.extensions import db
 from app.models.domain import Domain
 from app.models.organization import Organization
 from app.services.tenancy_service import init_live_tenants, seed_recruiter_demo
@@ -28,8 +29,8 @@ def test_init_live_tenants_idempotence(app, monkeypatch):
         assert dom0 is not None
         assert dom1 is not None
 
-        org0 = Organization.query.get(dom0.organization_id)
-        org1 = Organization.query.get(dom1.organization_id)
+        org0 = db.session.get(Organization, dom0.organization_id)
+        org1 = db.session.get(Organization, dom1.organization_id)
         assert org0.status == "active"
         assert org1.status == "active"
         assert org1.theme == "glacier_obsidian"

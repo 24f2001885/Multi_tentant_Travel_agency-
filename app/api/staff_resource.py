@@ -41,7 +41,7 @@ class StaffApproveResource(Resource):
     method_decorators = [role_required("admin")]
 
     def put(self, id):
-        profile = StaffProfile.query.get(id)
+        profile = db.session.get(StaffProfile, id)
         if profile is None:
             return _error("NOT_FOUND", "Staff profile not found.", 404)
 
@@ -62,7 +62,7 @@ class StaffBlacklistResource(Resource):
     method_decorators = [role_required("admin")]
 
     def put(self, id):
-        profile = StaffProfile.query.get(id)
+        profile = db.session.get(StaffProfile, id)
         if profile is None:
             return _error("NOT_FOUND", "Staff profile not found.", 404)
 

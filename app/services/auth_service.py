@@ -297,7 +297,7 @@ def reset_password(raw_token: str, new_password: str) -> bool:
     if reset_token is None or not reset_token.is_valid():
         return False
 
-    user = User.query.get(reset_token.user_id)
+    user = db.session.get(User, reset_token.user_id)
     if user is None:
         return False
 

@@ -154,5 +154,5 @@ def test_trek_content_permission_matrix(app, org_a, make_user, client_a):
     assert resp_admin.status_code == 200
 
     with app.app_context(), tenant_context(org_a.id):
-        trek_ref = Trek.query.get(trek_id)
+        trek_ref = db.session.get(Trek, trek_id)
         assert len(trek_ref.itinerary_days) == 3

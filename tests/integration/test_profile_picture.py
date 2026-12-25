@@ -70,7 +70,7 @@ def test_profile_picture_upload_and_replacement_cleanup(app, org_a, make_user, c
     assert resp.status_code == 200
 
     with app.app_context(), tenant_context(org_a.id):
-        u1 = User.query.get(user_id)
+        u1 = db.session.get(User, user_id)
         assert u1.has_profile_picture is True
         file_1 = u1.profile_picture_filename
         assert file_1 is not None
@@ -93,7 +93,7 @@ def test_profile_picture_upload_and_replacement_cleanup(app, org_a, make_user, c
     assert resp2.status_code == 200
 
     with app.app_context(), tenant_context(org_a.id):
-        u2 = User.query.get(user_id)
+        u2 = db.session.get(User, user_id)
         file_2 = u2.profile_picture_filename
         assert file_2 != file_1
         path_2 = os.path.join(upload_folder, file_2)
@@ -131,5 +131,5 @@ def test_invalid_magic_bytes_rejected(app, org_a, make_user, client_a):
     assert b"Invalid file content" in resp.data
 
     with app.app_context(), tenant_context(org_a.id):
-        u = User.query.get(user_id)
+        u = db.session.get(User, user_id)
         assert u.profile_picture_filename is None

@@ -29,7 +29,7 @@ def generate_invoice(booking) -> Optional[Invoice]:
         return existing
 
     # 2. Check prerequisites
-    org = Organization.query.get(booking.organization_id)
+    org = db.session.get(Organization, booking.organization_id)
     if not org:
         logger.warning("Invoice skipped: Organization %s not found.", booking.organization_id)
         return None

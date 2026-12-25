@@ -65,7 +65,7 @@ def test_composer_flow_end_to_end(app, org_a, make_user, client_a):
         assert resp_test.status_code == 200
 
     with app.app_context(), tenant_context(org_a.id):
-        camp = MessageCampaign.query.get(camp_id)
+        camp = db.session.get(MessageCampaign, camp_id)
         assert camp.status == "tested"
         assert camp.test_sent_to_email == "admin_flow@example.com"
         assert MessageCampaignRecipient.query.filter_by(campaign_id=camp_id).count() == 0
@@ -77,7 +77,7 @@ def test_composer_flow_end_to_end(app, org_a, make_user, client_a):
         assert "Campaign successfully broadcast" in resp_broadcast.data.decode("utf-8")
 
     with app.app_context(), tenant_context(org_a.id):
-        camp = MessageCampaign.query.get(camp_id)
+        camp = db.session.get(MessageCampaign, camp_id)
         assert camp.status == "sent"
         assert camp.recipient_count == 1
         assert MessageCampaignRecipient.query.filter_by(campaign_id=camp_id).count() == 1

@@ -2,13 +2,14 @@
 
 from flask_wtf import FlaskForm
 from wtforms import SelectField, StringField, TextAreaField
+from wtforms.fields import SelectChoice
 from wtforms.validators import DataRequired, Length, Optional
 
 class RaiseTicketForm(FlaskForm):
    
     type = SelectField(
         'Ticket Type',
-        choices=[('query', 'Query'), ('problem', 'Problem')],
+        choices=[SelectChoice('query', 'Query'), SelectChoice('problem', 'Problem')],
         validators=[DataRequired(message="Please select a ticket type.")]
     )
     

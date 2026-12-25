@@ -397,8 +397,8 @@ def seed_recruiter_demo() -> Dict[str, Any]:
     with tenant_bypass():
         dom0 = Domain.query.filter_by(domain_name=f"tma.tenant0.{base_domain}").first()
         dom1 = Domain.query.filter_by(domain_name=f"tma.tenant1.{base_domain}").first()
-        org0 = Organization.query.get(dom0.organization_id)
-        org1 = Organization.query.get(dom1.organization_id)
+        org0 = db.session.get(Organization, dom0.organization_id)
+        org1 = db.session.get(Organization, dom1.organization_id)
 
         # Helper to seed users idempotently
         def _seed_user(org_id, email, name, role, password="Demo@123"):

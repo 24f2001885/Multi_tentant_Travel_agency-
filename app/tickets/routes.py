@@ -2,6 +2,7 @@
 
 from flask import render_template, redirect, url_for, flash, request, g, abort, session
 from flask_login import login_required, current_user
+from wtforms.fields import SelectChoice
 from app import db
 from app.tickets import tickets_bp
 from app.tickets.forms import RaiseTicketForm, RespondTicketForm, TicketReplyForm
@@ -18,8 +19,8 @@ def raise_ticket():
     
     # Populate the booking_id choices exclusively from the user's bookings
     user_bookings = Booking.query.filter_by(user_id=current_user.id).all()
-    form.booking_id.choices = [(0, '--- No Booking / N/A ---')] + [
-        (b.id, f"Booking #{b.id} - {b.trek.name}") for b in user_bookings
+    form.booking_id.choices = [SelectChoice(0, '--- No Booking / N/A ---')] + [
+        SelectChoice(b.id, f"Booking #{b.id} - {b.trek.name}") for b in user_bookings
     ]
     
     if form.validate_on_submit():

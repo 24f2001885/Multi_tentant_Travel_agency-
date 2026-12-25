@@ -1,11 +1,9 @@
 {% extends "shared/base.html" %}
 {% block title %}Ad Slots — {{ current_org.name if current_org else 'Admin' }}{% endblock %}
+{% block shell %}{% include "shared/sidebar_admin.html" %}{% endblock %}
 
 {% block content %}
-<div class="container-fluid">
-  <div class="row">
-    {% include "shared/sidebar_admin.html" %}
-    <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4 py-4">
+<div class="container-fluid py-3">
       <h2 class="mb-1">Ad Slots &amp; Sponsored Placements</h2>
       <p class="text-muted mb-4">Configure House Promos, Sponsored Treks, and consented Ad Network slots. Strictly rendered on Browse and Trek Detail content pages (never on Login, Checkout, Payment, or Error screens).</p>
 
@@ -76,7 +74,5 @@
           </table>
         </div>
       </div>
-    </main>
-  </div>
 </div>
 {% endblock %}

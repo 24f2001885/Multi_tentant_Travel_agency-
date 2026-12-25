@@ -4,15 +4,16 @@ Authentication forms for the TMA Platform (TDR v2 §5.5, §6).
 
 from flask_wtf import FlaskForm
 from wtforms import BooleanField, HiddenField, PasswordField, RadioField, SelectField, StringField
+from wtforms.fields import SelectChoice
 from wtforms.validators import DataRequired, Email, EqualTo, Length, Optional, Regexp
 
 COUNTRY_CODE_CHOICES = [
-    ("+91", "+91 (IN)"),
-    ("+1", "+1 (US/CA)"),
-    ("+44", "+44 (UK)"),
-    ("+61", "+61 (AU)"),
-    ("+977", "+977 (NP)"),
-    ("+975", "+975 (BT)"),
+    SelectChoice("+91", "+91 (IN)"),
+    SelectChoice("+1", "+1 (US/CA)"),
+    SelectChoice("+44", "+44 (UK)"),
+    SelectChoice("+61", "+61 (AU)"),
+    SelectChoice("+977", "+977 (NP)"),
+    SelectChoice("+975", "+975 (BT)"),
 ]
 
 
@@ -26,7 +27,7 @@ class RegisterForm(FlaskForm):
     )
     role = RadioField(
         "Role",
-        choices=[("trekker", "Trekker"), ("staff", "Trek Staff")],
+        choices=[SelectChoice("trekker", "Trekker"), SelectChoice("staff", "Trek Staff")],
         default="trekker",
         validators=[DataRequired()],
     )

@@ -9,7 +9,10 @@ import os
 import re
 from typing import Any, Dict, Optional
 import uuid
-import xml.etree.ElementTree as ET
+from xml.etree.ElementTree import register_namespace  # nosec B405
+
+from defusedxml import DefusedXmlException
+import defusedxml.ElementTree as DefusedET
 
 from flask import current_app
 from PIL import Image
@@ -55,15 +58,15 @@ def sanitize_svg_bytes(raw_bytes: bytes) -> bytes:
         raise ValueError("SVG DOCTYPE and ENTITY declarations are forbidden.")
 
     try:
-        root = ET.fromstring(text)
-    except ET.ParseError as exc:
+        root = DefusedET.fromstring(text)
+    except (DefusedET.ParseError, DefusedXmlException) as exc:
         raise ValueError(f"Malformed SVG markup: {exc}") from exc
 
     local_root_tag = root.tag.split("}")[-1].lower()
     if local_root_tag != "svg":
         raise ValueError("Uploaded file root element is not <svg>.")
 
-    def _clean_element(elem: ET.Element) -> None:
+    def _clean_element(elem: Any) -> None:
         # Remove unsafe child tags recursively
         to_remove = []
         for child in list(elem):
@@ -89,9 +92,9 @@ def sanitize_svg_bytes(raw_bytes: bytes) -> bytes:
             del elem.attrib[k]
 
     _clean_element(root)
-    ET.register_namespace("", "http://www.w3.org/2000/svg")
-    ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
-    return ET.tostring(root, encoding="utf-8", xml_declaration=False)
+    register_namespace("", "http://www.w3.org/2000/svg")
+    register_namespace("xlink", "http://www.w3.org/1999/xlink")
+    return DefusedET.tostring(root, encoding="utf-8", xml_declaration=False)
 
 
 def _strip_exif_raster(raw_bytes: bytes, ext: str) -> bytes:

@@ -54,7 +54,7 @@
     <!-- Desktop Header -->
     <div class="d-none d-md-flex align-items-center justify-content-between p-3 text-white border-bottom border-secondary">
         <a href="{{ url_for('admin.dashboard') }}" class="text-white text-decoration-none overflow-hidden w-100">
-            <h4 class="fw-bold mb-0 text-truncate" style="font-family: 'Bitter', serif;" title="{{ current_org.name if current_org and current_org.name else 'TMA' }}">
+            <h4 class="fw-bold mb-0 text-truncate text-white" style="font-family: 'Bitter', serif;" title="{{ current_org.name if current_org and current_org.name else 'TMA' }}">
                 {{ current_org.name if current_org and current_org.name else 'TMA' }}
             </h4>
             <div class="d-flex align-items-center gap-1 mt-1 flex-wrap">

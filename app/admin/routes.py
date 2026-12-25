@@ -10,6 +10,7 @@ from flask_login import login_required, current_user
 from sqlalchemy import select, func, or_
 from werkzeug.security import check_password_hash
 from werkzeug.utils import secure_filename
+from wtforms.fields import SelectChoice
 
 from app.admin import admin_bp
 from app.admin.forms import TrekForm, StaffActionForm, UserSearchForm, StaffCreateForm
@@ -218,7 +219,7 @@ def treks_list():
 @role_required("admin")
 def trek_new():
     form = TrekForm()
-    form.assigned_staff_id.choices = _approved_staff_choices()
+    form.assigned_staff_id.choices = [SelectChoice(v, lbl) for v, lbl in _approved_staff_choices()]
 
     if form.validate_on_submit():
         trek = Trek(
@@ -537,7 +538,7 @@ def staff_list():
 def staff_create():
     roles = Role.query.filter_by(organization_id=g.organization_id).order_by(Role.name.asc()).all()
     form = StaffCreateForm()
-    form.role_id.choices = [(str(r.id), r.name) for r in roles]
+    form.role_id.choices = [SelectChoice(str(r.id), r.name) for r in roles]
 
     if form.validate_on_submit():
         clean_email = form.email.data.strip().lower()

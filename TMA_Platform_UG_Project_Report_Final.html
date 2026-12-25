@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TMA Platform — Independent Project Report — Abhishek Pathak</title>
+<style>
+  @page {
+    size: A4;
+    margin: 2.54cm 2.54cm 2.54cm 3.17cm; /* 1in top/bottom/right, 1.25in left */
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Times New Roman", Times, serif;
+    font-size: 12pt;
+    line-height: 1.6;
+    color: #000;
+    background: #fff;
+    margin: 0;
+    padding: 2.54cm 2.54cm 2.54cm 3.17cm;
+  }
+  h1, h2, h3, h4 { color: #000; font-family: "Times New Roman", Times, serif; }
+  h1 { font-size: 22pt; text-align: center; margin-top: 0; }
+  h2 { font-size: 16pt; border-bottom: 1.5px solid #000; padding-bottom: 4px; margin-top: 32pt; margin-bottom: 12pt; }
+  h3 { font-size: 13pt; margin-top: 20pt; margin-bottom: 8pt; }
+  h4 { font-size: 12pt; margin-top: 16pt; margin-bottom: 6pt; font-style: italic; }
+  p { text-align: justify; margin: 0 0 10pt 0; text-indent: 0; }
+  ul, ol { margin: 0 0 12pt 24pt; padding: 0; }
+  li { margin-bottom: 4pt; text-align: justify; }
+  table { width: 100%; border-collapse: collapse; margin: 12pt 0 18pt 0; font-size: 11pt; }
+  th, td { padding: 6pt 8pt; text-align: left; border: 1px solid #000; vertical-align: top; }
+  th { background-color: #e8e8e8; font-weight: bold; }
+  .center { text-align: center; }
+  .page-break { page-break-after: always; break-after: page; }
+  .title-page { text-align: center; padding-top: 40pt; }
+  .title-page h1 { font-size: 24pt; font-weight: bold; margin-bottom: 8pt; }
+  .title-page h2 { font-size: 14pt; border: none; font-weight: normal; font-style: italic; }
+  .title-page .uni { font-size: 14pt; font-weight: bold; text-transform: uppercase; }
+  .sig-line { display: inline-block; width: 250px; border-bottom: 1px solid #000; margin-top: 20pt; }
+  .fig-container { text-align: center; margin: 16pt 0; }
+  .fig-container img { max-width: 100%; border: 1px solid #ccc; display: block; margin: 0 auto; }
+  .fig-caption { font-size: 10pt; font-style: italic; margin-top: 4pt; text-align: center; }
+  .toc-entry { margin-bottom: 2pt; }
+  .toc-dots { border-bottom: 1px dotted #999; flex-grow: 1; margin: 0 6px; }
+  .toc-row { display: flex; align-items: baseline; }
+  .ascii-diagram { font-family: "Courier New", Courier, monospace; font-size: 9pt; line-height: 1.3; background: #f5f5f5; border: 1px solid #ccc; padding: 12pt; margin: 12pt 0; white-space: pre; overflow-x: auto; }
+  @media print {
+    body { padding: 0; }
+    .page-break { page-break-after: always; }
+    img { max-width: 100% !important; filter: grayscale(100%); }
+  }
+  /* Force black and white on images */
+  img { filter: grayscale(100%); -webkit-filter: grayscale(100%); }
+</style>
+</head>
+<body>
+
+<!-- ==================== TITLE PAGE ==================== -->
+<div class="title-page">
+  <br><br>
+  <h1 style="font-size:20pt; letter-spacing:1px;">TMA PLATFORM</h1>
+  <h2 style="font-size:13pt; border:none; margin-bottom:30pt;">A Multi-Tenant, Role-Based SaaS for Trek Discovery,<br>Booking &amp; Split-Payment Management</h2>
+  <p style="text-align:center; font-size:12pt; margin-bottom:4pt;"><strong>Independent Project Report Submitted</strong></p>
+  <p style="text-align:center; font-size:12pt; margin-bottom:20pt;">To</p>
+  <p class="uni" style="text-align:center; margin-bottom:30pt;">Chhattisgarh Swami Vivekanand Technical University, Bhilai (C.G.)</p>
+  <p style="text-align:center; font-size:14pt; font-weight:bold; margin-bottom:4pt;">BACHELOR OF TECHNOLOGY (HONORS)</p>
+  <p style="text-align:center; font-size:12pt; margin-bottom:2pt;">In</p>
+  <p style="text-align:center; font-size:14pt; font-weight:bold; margin-bottom:20pt;">ARTIFICIAL INTELLIGENCE<br>(COMPUTER SCIENCE &amp; ENGINEERING)</p>
+  <p style="text-align:center; margin-bottom:2pt;"><strong>By</strong></p>
+  <p style="text-align:center; font-size:14pt; font-weight:bold;">Abhishek Pathak</p>
+  <p style="text-align:center;">B.Tech. (Hons) 3rd Semester<br>Roll No. 300012725004<br>Enrollment No. CG5012</p>
+  <br>
+  <p style="text-align:center; margin-bottom:2pt;"><strong>Under the Guidance of</strong></p>
+  <p style="text-align:center; font-size:13pt; font-weight:bold;">Ms. Shanu Gour</p>
+  <p style="text-align:center;">Assistant Professor<br>Department of Computer Science &amp; Engineering<br>CSVTU, Bhilai (C.G.)</p>
+  <br><br>
+  <p style="text-align:center; font-weight:bold; text-transform:uppercase;">Department of Computer Science &amp; Engineering</p>
+  <p style="text-align:center; font-weight:bold; text-transform:uppercase;">University Teaching Department</p>
+  <p style="text-align:center; font-weight:bold; text-transform:uppercase;">Chhattisgarh Swami Vivekanand Technical University, Bhilai</p>
+  <p style="text-align:center; font-style:italic;">Academic Session: July–December 2026</p>
+</div>
+<div class="page-break"></div>
+
+<!-- ==================== DECLARATION ==================== -->
+<h2 style="text-align:center; border:none;">DECLARATION BY THE CANDIDATE</h2>
+<p>I, the undersigned, solemnly declare that the project report entitled <strong>"TMA Platform: A Multi-Tenant, Role-Based SaaS for Trek Discovery, Booking &amp; Split-Payment Management"</strong> is an authentic record of my own independent work carried out during the 3rd-semester course of my graduation under the supervision of <strong>Ms. Shanu Gour</strong>, Assistant Professor, Department of Computer Science and Engineering, University Teaching Department, Chhattisgarh Swami Vivekanand Technical University, Bhilai (C.G.), India.</p>
+<p>I further declare that this report has not previously formed the basis for the award of any Degree, Diploma, Associateship, Fellowship, or other similar title of any university or institution.</p>
+<br><br><br>
+<p style="text-align:right;">
+  <span class="sig-line"></span><br>
+  <strong>Abhishek Pathak</strong><br>
+  Roll No. 300012725004<br>
+  Enrollment No. CG5012<br>
+  Department of CSE, CSVTU, Bhilai (C.G.)
+</p>
+<div class="page-break"></div>
+
+<!-- ==================== CERTIFICATE BY SUPERVISOR ==================== -->
+<h2 style="text-align:center; border:none;">CERTIFICATE BY THE SUPERVISOR</h2>
+<p>This is to certify that the project entitled <strong>"TMA Platform: A Multi-Tenant, Role-Based SaaS for Trek Discovery, Booking &amp; Split-Payment Management"</strong> documents the bonafide independent project work carried out by <strong>Abhishek Pathak</strong>, with Roll No. 300012725004 and Enrollment No. CG5012, under my direct guidance and supervision for the fulfillment of the requirements for the award of the degree of <strong>Bachelor of Technology (Honors) in Artificial Intelligence (Computer Science &amp; Engineering)</strong> at Chhattisgarh Swami Vivekanand Technical University, Bhilai (C.G.), India.</p>
+<p>To the best of my knowledge and belief, the project work:</p>
+<ol type="I">
+  <li>Embodies the original work of the candidate himself,</li>
+  <li>Has duly been completed within the specified academic schedule,</li>
+  <li>Fulfils all statutory requirements of the Ordinance relating to the B.Tech. (Honors) degree of the University, and</li>
+  <li>Is up to the desired academic standard in both technical depth and software engineering rigor for evaluation by examiners.</li>
+</ol>
+<br><br>
+<table style="border:none; width:100%;">
+  <tr style="border:none;">
+    <td style="border:none; width:50%;">
+      <span class="sig-line"></span><br>
+      <strong>Dr. Deepti Verma</strong><br>
+      Associate Professor &amp; HOD<br>Department of CSE<br>CSVTU, Bhilai (C.G.)
+    </td>
+    <td style="border:none; width:50%; text-align:right;">
+      <span class="sig-line"></span><br>
+      <strong>Ms. Shanu Gour</strong><br>
+      Assistant Professor &amp; Project Supervisor<br>Department of CSE<br>CSVTU, Bhilai (C.G.)
+    </td>
+  </tr>
+</table>
+<br><br>
+<p><strong>Forwarded by:</strong></p>
+<br><br>
+<p><span class="sig-line"></span><br><strong>(Signature of the Director, UTD)</strong><br>University Teaching Department<br>Chhattisgarh Swami Vivekanand Technical University, Bhilai (C.G.)</p>
+<div class="page-break"></div>
+
+<!-- ==================== CERTIFICATE BY EXAMINER ==================== -->
+<h2 style="text-align:center; border:none;">CERTIFICATE BY THE EXAMINER</h2>
+<p>This is to certify that the independent project work entitled <strong>"TMA Platform: A Multi-Tenant, Role-Based SaaS for Trek Discovery, Booking &amp; Split-Payment Management"</strong> submitted by <strong>Abhishek Pathak</strong>, Roll No. <strong>300012725004</strong>, Enrollment No. <strong>CG5012</strong>, has been examined in open defense on ________________ as part of the academic examination requirements for the award of the degree of <strong>Bachelor of Technology (Honors) in Artificial Intelligence (Computer Science and Engineering)</strong> at Chhattisgarh Swami Vivekanand Technical University, Bhilai (C.G.).</p>
+<p>The candidate's performance, prototype demonstration, and viva-voce examination have been assessed and found satisfactory.</p>
+<br><br><br>
+<table style="border:none; width:100%;">
+  <tr style="border:none;">
+    <td style="border:none; width:50%;">
+      <span class="sig-line"></span><br>
+      <strong>Internal Examiner</strong><br>
+      Date: ________________
+    </td>
+    <td style="border:none; width:50%; text-align:right;">
+      <span class="sig-line"></span><br>
+      <strong>External Examiner</strong><br>
+      Date: ________________
+    </td>
+  </tr>
+</table>
+<div class="page-break"></div>
+
+<!-- ==================== ACKNOWLEDGEMENT ==================== -->
+<h2 style="text-align:center; border:none;">ACKNOWLEDGEMENT</h2>
+<p>The conceptualization, end-to-end implementation, and successful deployment of the <strong>TMA Platform</strong> would not have been possible without the invaluable guidance, technical insights, and continuous encouragement extended by faculty mentors and academic authorities.</p>
+<p>I place on record my heartfelt gratitude and sincere indebtedness to my project guide, <strong>Ms. Shanu Gour</strong>, Assistant Professor, Department of Computer Science and Engineering, for her thoughtful mentoring, critical reviews, and architectural guidance throughout the project. Her advice regarding database isolation strategies, concurrency safety, and transaction boundaries was central to navigating the complex trade-offs of building a multi-tenant SaaS application.</p>
+<p>I express my deepest gratitude to <strong>Dr. Deepti Verma</strong>, Associate Professor &amp; Head of the Department of Computer Science and Engineering, for her institutional support, valuable academic direction, and for providing the computing infrastructure required for executing our development and testing cycles.</p>
+<p>I also extend my sincere thanks to all faculty members, technical laboratory assistants, and staff members of the University Teaching Department, CSVTU, Bhilai, for their direct and indirect contributions during the course of this project.</p>
+<p>Special appreciation is due to my parents, family members, and peers whose encouragement, patience, and unwavering belief supported my efforts through intense development phases.</p>
+<p>Finally, I acknowledge the broader open-source software engineering community whose documentation and foundational tools — PostgreSQL, Docker, Flask, SQLAlchemy, and Playwright — made commercial-grade engineering achievable within an independent undergraduate project.</p>
+<br><br>
+<p style="text-align:right;">
+  <strong>Abhishek Pathak</strong><br>
+  Roll No.: 300012725004<br>
+  Enrollment No.: CG5012<br>
+  B.Tech. (Hons) AI (CSE), 3rd Semester
+</p>
+<div class="page-break"></div>
+
+<!-- ==================== ABSTRACT ==================== -->
+<h2 style="text-align:center; border:none;">ABSTRACT</h2>
+<p>The commercial eco-tourism and outdoor expedition industry faces persistent coordination failures. Independent trekking organizations and regional tour operators frequently experience race-condition double-bookings, manual spreadsheet inventory desynchronization, unverified offline cash reconciliations, and arbitrary cross-channel customer communications. Commercial multi-tenant platforms capable of solving these problems typically demand prohibitively expensive per-seat software licensing and require operators to surrender payment settlement autonomy to third-party intermediaries.</p>
+
+<p><strong>TMA Platform</strong> is an enterprise-grade, multi-tenant Software-as-a-Service (SaaS) web platform designed to provide independent trekking organizations ("tenants") with fully isolated, autonomous, and custom-branded operations. Implemented on a unified Python 3.11 / Flask monolith backed by a shared PostgreSQL 15+ relational database and orchestrated via Docker Compose, the system enables an arbitrary number of tenant organizations to concurrently manage public expedition storefronts, inventory reservations, dynamic capability-based access control, split payments, omnichannel campaigns, and multi-turn customer ticketing — all without cross-tenant data leakage or infrastructure bloat.</p>
+
+<p>The platform was built from scratch in two distinct development phases. Phase 1 (milestones P0–P6) delivered the core trekking management application using SQLite — covering OTP-verified authentication, Admin/Trip Staff/Trekker roles, the trek lifecycle with an approval gate, race-safe booking, Razorpay sandbox payments, ticketing, a REST API, and session security. Phase 2 (milestones P7–P14) built the complete multi-tenant SaaS layer on that proven core, adding structural ORM tenant isolation, a Platform Admin control plane, dynamic capability-based RBAC, PostgreSQL row-level concurrency control for group bookings, Razorpay Route split settlements, tiered refund policies, discount coupons, structured itineraries with PDF export, media galleries, verified reviews, consent-aware WhatsApp/Email/SMS campaigns, multi-turn ticket threads, encrypted per-tenant backups, and comprehensive Playwright E2E and CI test suites.</p>
+
+<p>The end-to-end development methodology follows a milestone-driven Agile delivery process with mandatory automated test gates before each Git branch merge, Docker-based reproducible environments, and framework-agnostic service-layer design. The platform achieves zero cross-tenant data leakage (verified by a mandatory CI isolation test suite), deterministic concurrency safety on group bookings (verified by multi-threaded PostgreSQL test suites), and regulatory-compliant direct-to-tenant payment settlement without platform-held balances.</p>
+
+<p><strong>Keywords:</strong> Multi-Tenant SaaS, Role-Based Access Control, Flask, PostgreSQL, Concurrency Control, Split Payments, Razorpay Route, Docker, Playwright E2E Testing.</p>
+<div class="page-break"></div>
+
+<!-- ==================== TABLE OF CONTENTS ==================== -->
+<h2 style="text-align:center; border:none;">TABLE OF CONTENTS</h2>
+<table style="border:none;">
+  <tr style="border:none;"><td style="border:none; font-weight:bold; width:15%;">Chapter</td><td style="border:none; font-weight:bold;">Title</td><td style="border:none; font-weight:bold; width:12%; text-align:right;">Page No.</td></tr>
+  <tr style="border:none;"><td style="border:none;">—</td><td style="border:none;">Declaration by the Candidate</td><td style="border:none; text-align:right;">ii</td></tr>
+  <tr style="border:none;"><td style="border:none;">—</td><td style="border:none;">Certificate by the Supervisor</td><td style="border:none; text-align:right;">iii</td></tr>
+  <tr style="border:none;"><td style="border:none;">—</td><td style="border:none;">Certificate by the Examiner</td><td style="border:none; text-align:right;">iv</td></tr>
+  <tr style="border:none;"><td style="border:none;">—</td><td style="border:none;">Acknowledgement</td><td style="border:none; text-align:right;">v</td></tr>
+  <tr style="border:none;"><td style="border:none;">—</td><td style="border:none;">Abstract</td><td style="border:none; text-align:right;">vi</td></tr>
+  <tr style="border:none;"><td style="border:none;">—</td><td style="border:none;">Table of Contents</td><td style="border:none; text-align:right;">vii</td></tr>
+  <tr style="border:none;"><td style="border:none;">—</td><td style="border:none;">List of Tables</td><td style="border:none; text-align:right;">ix</td></tr>
+  <tr style="border:none;"><td style="border:none;">—</td><td style="border:none;">List of Figures</td><td style="border:none; text-align:right;">x</td></tr>
+  <tr style="border:none;"><td style="border:none;">—</td><td style="border:none;">List of Abbreviations</td><td style="border:none; text-align:right;">xi</td></tr>
+  <tr style="border:none;"><td style="border:none; font-weight:bold;">I</td><td style="border:none;"><strong>Introduction</strong><br>&nbsp;&nbsp;1.1 Background Information<br>&nbsp;&nbsp;1.2 Problem Statement<br>&nbsp;&nbsp;1.3 Project Objectives<br>&nbsp;&nbsp;1.4 Significance of the Project<br>&nbsp;&nbsp;1.5 Scope and Limitations<br>&nbsp;&nbsp;1.6 Overview of the Report Structure</td><td style="border:none; text-align:right;">1–6</td></tr>
+  <tr style="border:none;"><td style="border:none; font-weight:bold;">II</td><td style="border:none;"><strong>Literature Review</strong><br>&nbsp;&nbsp;2.1 Multi-Tenant SaaS Architecture<br>&nbsp;&nbsp;2.2 Role-Based Access Control in Web Applications<br>&nbsp;&nbsp;2.3 Concurrency Control in Booking Systems<br>&nbsp;&nbsp;2.4 Payment Gateway Integration and Split Settlements<br>&nbsp;&nbsp;2.5 Related Work and Existing Systems<br>&nbsp;&nbsp;2.6 Research Gap and Contribution</td><td style="border:none; text-align:right;">7–12</td></tr>
+  <tr style="border:none;"><td style="border:none; font-weight:bold;">III</td><td style="border:none;"><strong>Project Overview</strong><br>&nbsp;&nbsp;3.1 Project Profile<br>&nbsp;&nbsp;3.2 Project Vision and Objectives<br>&nbsp;&nbsp;3.3 System Structure<br>&nbsp;&nbsp;3.4 Features and Functionalities</td><td style="border:none; text-align:right;">13–16</td></tr>
+  <tr style="border:none;"><td style="border:none; font-weight:bold;">IV</td><td style="border:none;"><strong>Methodology</strong><br>&nbsp;&nbsp;4.1 Development Methodology (End-to-End Agile Process)<br>&nbsp;&nbsp;4.2 System Architecture Design<br>&nbsp;&nbsp;4.3 Tools and Technologies<br>&nbsp;&nbsp;4.4 Module Design and Implementation<br>&nbsp;&nbsp;4.5 Testing Strategy (Unit to E2E)<br>&nbsp;&nbsp;4.6 Deployment Architecture</td><td style="border:none; text-align:right;">17–26</td></tr>
+  <tr style="border:none;"><td style="border:none; font-weight:bold;">V</td><td style="border:none;"><strong>Implementation</strong><br>&nbsp;&nbsp;5.1 Development Environment<br>&nbsp;&nbsp;5.2 Phase-wise Project Execution<br>&nbsp;&nbsp;5.3 Timeline and Milestone Dependencies<br>&nbsp;&nbsp;5.4 Resource Allocation<br>&nbsp;&nbsp;5.5 Challenges Faced and Solutions<br>&nbsp;&nbsp;5.6 Lessons Learned</td><td style="border:none; text-align:right;">27–34</td></tr>
+  <tr style="border:none;"><td style="border:none; font-weight:bold;">VI</td><td style="border:none;"><strong>Results and Discussion</strong><br>&nbsp;&nbsp;6.1 Project Output and Screenshots<br>&nbsp;&nbsp;6.2 Testing Results<br>&nbsp;&nbsp;6.3 Comparison with Objectives<br>&nbsp;&nbsp;6.4 Limitations and Future Directions</td><td style="border:none; text-align:right;">35–44</td></tr>
+  <tr style="border:none;"><td style="border:none; font-weight:bold;">VII</td><td style="border:none;"><strong>Conclusion and Future Scope</strong><br>&nbsp;&nbsp;7.1 Summary of Findings<br>&nbsp;&nbsp;7.2 Achievement of Objectives<br>&nbsp;&nbsp;7.3 Future Scope</td><td style="border:none; text-align:right;">45–46</td></tr>
+  <tr style="border:none;"><td style="border:none; font-weight:bold;">VIII</td><td style="border:none;"><strong>Learning Outcomes</strong><br>&nbsp;&nbsp;8.1 Skills Developed<br>&nbsp;&nbsp;8.2 Knowledge Gained<br>&nbsp;&nbsp;8.3 Professional Development<br>&nbsp;&nbsp;8.4 Personal Growth<br>&nbsp;&nbsp;8.5 Future Application</td><td style="border:none; text-align:right;">47–48</td></tr>
+  <tr style="border:none;"><td style="border:none;">—</td><td style="border:none;">References</td><td style="border:none; text-align:right;">49–50</td></tr>
+</table>
+<div class="page-break"></div>
+
+<!-- ==================== LIST OF TABLES ==================== -->
+<h2 style="text-align:center; border:none;">LIST OF TABLES</h2>
+<table style="border:none;">
+  <tr style="border:none;"><td style="border:none; font-weight:bold; width:18%;">Table No.</td><td style="border:none; font-weight:bold;">Title of Table</td><td style="border:none; font-weight:bold; width:12%; text-align:right;">Page No.</td></tr>
+  <tr style="border:none;"><td style="border:none;">Table 2.1</td><td style="border:none;">Comparison of Related Systems and Platforms</td><td style="border:none; text-align:right;">11</td></tr>
+  <tr style="border:none;"><td style="border:none;">Table 4.1</td><td style="border:none;">Tools and Technologies Used in TMA Platform</td><td style="border:none; text-align:right;">21</td></tr>
+  <tr style="border:none;"><td style="border:none;">Table 5.1</td><td style="border:none;">Phase-wise Project Timeline and Milestone Dependencies</td><td style="border:none; text-align:right;">30</td></tr>
+  <tr style="border:none;"><td style="border:none;">Table 5.2</td><td style="border:none;">Challenges Faced and Technical Solutions Implemented</td><td style="border:none; text-align:right;">33</td></tr>
+  <tr style="border:none;"><td style="border:none;">Table 6.1</td><td style="border:none;">Test Scenarios, Expected Behavior, Observed Results and Status</td><td style="border:none; text-align:right;">39</td></tr>
+  <tr style="border:none;"><td style="border:none;">Table 6.2</td><td style="border:none;">Screenshot Gallery — Platform and Tenant Interfaces</td><td style="border:none; text-align:right;">41</td></tr>
+</table>
+<div class="page-break"></div>
+
+<!-- ==================== LIST OF FIGURES ==================== -->
+<h2 style="text-align:center; border:none;">LIST OF FIGURES</h2>
+<table style="border:none;">
+  <tr style="border:none;"><td style="border:none; font-weight:bold; width:18%;">Figure No.</td><td style="border:none; font-weight:bold;">Title of Figure</td><td style="border:none; font-weight:bold; width:12%; text-align:right;">Page No.</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 4.1</td><td style="border:none;">Phase 1 Architecture — Core Application (Milestones P0–P6)</td><td style="border:none; text-align:right;">19</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 4.2</td><td style="border:none;">High-Level Multi-Tenant Architecture (Phase 2, P7–P14)</td><td style="border:none; text-align:right;">20</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 4.3</td><td style="border:none;">End-to-End Development Methodology Flowchart</td><td style="border:none; text-align:right;">18</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 4.4</td><td style="border:none;">Booking and Payment Concurrency Flow</td><td style="border:none; text-align:right;">24</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 6.1</td><td style="border:none;">Platform Admin — Dashboard Overview</td><td style="border:none; text-align:right;">36</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 6.2</td><td style="border:none;">Platform Admin — Organizations List</td><td style="border:none; text-align:right;">36</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 6.3</td><td style="border:none;">Platform Admin — Onboard Organization Form</td><td style="border:none; text-align:right;">37</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 6.4</td><td style="border:none;">Platform Admin — System &amp; Business Monitoring</td><td style="border:none; text-align:right;">37</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 6.5</td><td style="border:none;">Platform Admin — Backups &amp; Disaster Recovery</td><td style="border:none; text-align:right;">38</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 6.6</td><td style="border:none;">Platform Admin — Cross-Tenant Audit Trail</td><td style="border:none; text-align:right;">38</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 6.7</td><td style="border:none;">Platform Admin — Profile &amp; Security Settings</td><td style="border:none; text-align:right;">38</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 6.8</td><td style="border:none;">Tenant Admin — Super Admin Dashboard</td><td style="border:none; text-align:right;">41</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 6.9</td><td style="border:none;">Tenant Admin — Roles &amp; Capabilities Management</td><td style="border:none; text-align:right;">41</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 6.10</td><td style="border:none;">Tenant Admin — Coupon Codes Management</td><td style="border:none; text-align:right;">42</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 6.11</td><td style="border:none;">Tenant Admin — Reports &amp; Charts</td><td style="border:none; text-align:right;">42</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 6.12</td><td style="border:none;">Trekker Portal — Active Expedition Routes</td><td style="border:none; text-align:right;">43</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 6.13</td><td style="border:none;">Trekker Portal — Trek Detail Page</td><td style="border:none; text-align:right;">43</td></tr>
+  <tr style="border:none;"><td style="border:none;">Fig. 6.14</td><td style="border:none;">Trekker Portal — Booking Confirmation &amp; Payment</td><td style="border:none; text-align:right;">44</td></tr>
+</table>
+<div class="page-break"></div>
+
+<!-- ==================== LIST OF ABBREVIATIONS ==================== -->
+<h2 style="text-align:center; border:none;">LIST OF ABBREVIATIONS</h2>
+<table>
+  <tr><th>Abbreviation</th><th>Full Form</th></tr>
+  <tr><td>TMA / TMS</td><td>Trekking Management Application / Trip Management System</td></tr>
+  <tr><td>SaaS</td><td>Software as a Service</td></tr>
+  <tr><td>RBAC</td><td>Role-Based Access Control</td></tr>
+  <tr><td>ORM</td><td>Object-Relational Mapping</td></tr>
+  <tr><td>RDBMS</td><td>Relational Database Management System</td></tr>
+  <tr><td>API / REST</td><td>Application Programming Interface / Representational State Transfer</td></tr>
+  <tr><td>CSRF</td><td>Cross-Site Request Forgery</td></tr>
+  <tr><td>UUID</td><td>Universally Unique Identifier</td></tr>
+  <tr><td>GST</td><td>Goods and Services Tax</td></tr>
+  <tr><td>BSP</td><td>Business Solution Provider (WhatsApp Cloud API)</td></tr>
+  <tr><td>CI / CD</td><td>Continuous Integration / Continuous Deployment</td></tr>
+  <tr><td>E2E</td><td>End-to-End (Automated Testing)</td></tr>
+  <tr><td>GMV</td><td>Gross Merchandise Value</td></tr>
+  <tr><td>OTP</td><td>One-Time Password</td></tr>
+  <tr><td>JSONB</td><td>JSON Binary (PostgreSQL data type)</td></tr>
+  <tr><td>PDF</td><td>Portable Document Format</td></tr>
+  <tr><td>SQL</td><td>Structured Query Language</td></tr>
+  <tr><td>UI / UX</td><td>User Interface / User Experience</td></tr>
+  <tr><td>SDLC</td><td>Software Development Life Cycle</td></tr>
+  <tr><td>MVC</td><td>Model-View-Controller</td></tr>
+  <tr><td>DNS</td><td>Domain Name System</td></tr>
+</table>
+<div class="page-break"></div>
+
+<!-- ==================================================================== -->
+<!-- CHAPTER I — INTRODUCTION -->
+<!-- ==================================================================== -->
+<h2>CHAPTER – I<br>INTRODUCTION</h2>
+
+<h3>1.1 Background Information</h3>
+<p>The adventure tourism and trekking industry in India has experienced significant growth in recent years, driven by an increasing number of domestic travellers seeking outdoor experiences in the Himalayan and Western Ghats regions. According to the Adventure Tour Operators Association of India (ATOAI), the organized adventure travel segment has been growing at approximately 15–20% annually, with hundreds of small and mid-sized trekking companies operating across diverse geographies (ATOAI Annual Report, 2024). Despite this growth, the operational backbone of most trekking organizations remains fragmented — relying on spreadsheets, WhatsApp groups, and manual phone-call coordination for participant bookings, staff assignments, payment tracking, and customer communications.</p>
+
+<p>This manual approach introduces several systemic failures that become critical as group sizes and trip frequency scale upward. Race-condition double-bookings occur when multiple customers attempt to reserve the last remaining slot simultaneously through separate communication channels. Inventory desynchronization arises when a staff member updates one spreadsheet but forgets to reflect the change in a shared booking tracker. Payment reconciliation failures emerge when offline cash payments or bank transfers are logged inconsistently, leading to disputes over whether a seat was genuinely confirmed. Furthermore, customer communications — including marketing campaigns, booking confirmations, and emergency alerts — are often sent through personal messaging accounts without systematic consent tracking, exposing operators to regulatory non-compliance under India's data protection frameworks.</p>
+
+<p>At the organizational level, trekking companies that wish to adopt commercial software solutions face a difficult choice: either use a general-purpose booking platform (such as a WordPress plugin or generic SaaS tool) that lacks domain-specific features like trek-route itinerary management, altitude-graded difficulty classification, group-booking concurrency control, and staff-to-trek assignment workflows; or commission custom software that is prohibitively expensive for a small operator and inherently non-scalable since each deployment serves only one company. Multi-tenant SaaS platforms solve this problem by allowing one shared infrastructure to serve many independent organizations ("tenants") simultaneously, each with its own branding, data, roles, and policies — but building such platforms requires sophisticated engineering across tenant isolation, concurrent booking safety, payment settlement, and access governance.</p>
+
+<p>TMA Platform was designed and built from scratch to address exactly this confluence of challenges. It is a production-grade, multi-tenant SaaS web application that enables any number of independent trekking organizations to run fully isolated, custom-branded trek-booking operations — including public storefronts, concurrent group-booking engines, Razorpay Route split settlements, dynamic staff role hierarchies, consent-aware omnichannel campaigns, and multi-turn customer support threads — all on one shared Flask backend and one shared PostgreSQL 15+ database.</p>
+
+<h3>1.2 Problem Statement</h3>
+<p>The core engineering problem addressed by this project is <strong>coordination failure at scale across multiple independent trekking organizations</strong>. Specifically, the following sub-problems are targeted:</p>
+<ol>
+  <li><strong>Double-booking and inventory overselling:</strong> When multiple users attempt to reserve the last available slots on a trek concurrently, naive systems either oversell (allowing more bookings than available capacity) or under-sell (unnecessarily rejecting valid bookings due to coarse locking).</li>
+  <li><strong>Cross-tenant data leakage:</strong> In a multi-tenant shared-database architecture, any query that omits the tenant filter can inadvertently expose one organization's bookings, payments, or customer data to another organization.</li>
+  <li><strong>Privilege escalation in flexible role systems:</strong> When tenant administrators are allowed to create custom staff roles from a capability menu, a design flaw could allow a role to grant itself administrative privileges that bypass the ownership hierarchy.</li>
+  <li><strong>Contextless payment webhook resolution:</strong> Third-party payment gateways (such as Razorpay) send asynchronous webhook notifications that carry no inherent tenant context, making it non-trivial to correctly associate a payment confirmation with the right tenant's booking in a multi-tenant system.</li>
+  <li><strong>Consent-violating customer communications:</strong> Marketing messages sent to customers who have consented only to transactional notifications (booking confirmations, payment receipts) violate both customer trust and regulatory requirements.</li>
+  <li><strong>Financial intermediation risk:</strong> Platforms that collect payments on behalf of multiple businesses and later disburse funds face payment aggregator regulatory exposure unless settlement flows directly to each tenant.</li>
+</ol>
+
+<h3>1.3 Project Objectives</h3>
+<p>The main objectives of the TMA Platform project are as follows:</p>
+<ol>
+  <li><strong>Two-Phase Delivery:</strong> Build the platform from scratch in two phases — the core trekking management application (P0–P6 on SQLite), followed by the multi-tenant SaaS layer (P7–P14 on PostgreSQL 15+) — with each milestone merged only after its automated tests pass.</li>
+  <li><strong>Structural Multi-Tenant Isolation:</strong> Build one shared backend and PostgreSQL database in which every tenant's data is isolated at the ORM session level via a persistent mixin (TenantScopedMixin), ensuring zero cross-tenant data leakage without relying on per-route developer discipline.</li>
+  <li><strong>Tenant Self-Service Operations:</strong> Give each Tenant Admin full control over custom roles, staff permissions, tiered refund policies, discount coupons, branding, trek content, and customer communications with no engineering involvement per client.</li>
+  <li><strong>Platform Control Plane:</strong> Provide a structurally separate Platform Admin console for organization onboarding, cross-tenant financial visibility, load monitoring, and backup oversight.</li>
+  <li><strong>Dynamic Capability-Based Access Control:</strong> Allow tenants to build named roles from a capability menu while ensuring a fixed set of protected capabilities can never be granted to any editable role, preventing privilege escalation.</li>
+  <li><strong>Concurrency-Safe Booking &amp; Split Payments:</strong> Support variable-size group bookings, automated waitlists, and exact slot accounting using PostgreSQL row-level locking (SELECT … FOR UPDATE) without overselling, settling each payment directly to the tenant through Razorpay Route split transfers.</li>
+  <li><strong>Rich Trek Content &amp; Public Discovery:</strong> Offer anonymous public browsing, structured day-wise itineraries with PDF export, multi-image media galleries, and verified post-trek reviews per tenant.</li>
+  <li><strong>Consent-Aware Communication &amp; Multi-Turn Support:</strong> Deliver production WhatsApp, email, and SMS messaging with tracked per-channel consent, an audience campaign composer with mandatory test-send, and multi-turn support ticket threads.</li>
+  <li><strong>End-to-End Testing and CI/CD:</strong> Implement comprehensive automated testing at six levels — unit, integration, concurrency, isolation, consent-filtering, and Playwright E2E browser tests — with the cross-tenant isolation suite as a mandatory CI merge gate.</li>
+</ol>
+
+<h3>1.4 Significance of the Project</h3>
+<p>TMA Platform makes several significant contributions to the domain of multi-tenant web application engineering and adventure tourism technology:</p>
+<ol>
+  <li><strong>Structural Tenant Isolation:</strong> Unlike many academic multi-tenant projects that rely on manual WHERE-clause filtering at the route level, TMA Platform enforces tenant isolation globally via an ORM session-level loader-criteria filter (with_loader_criteria), ensuring that every SELECT, INSERT, and JOIN operation is automatically scoped to the current tenant's organization_id. This approach eliminates an entire class of cross-tenant leakage bugs at the architectural level.</li>
+  <li><strong>Protected Owner Capabilities:</strong> The dynamic RBAC system introduces a novel two-tier permission architecture: regular capabilities that can be freely assigned to custom roles, and a fixed set of "protected capabilities" (tenant settings, payout configuration, role management, manual-booking sign-off) that are enforced by a non-delegable ownership check against the organization's tenant_admin_user_id, completely outside the editable role tables.</li>
+  <li><strong>Deterministic Concurrency Safety:</strong> The booking engine uses PostgreSQL's SELECT … FOR UPDATE row-level locks at both the booking initiation and asynchronous webhook confirmation phases, carrying the Phase 1 single-slot locking logic forward to variable-size group bookings with waitlist promotion.</li>
+  <li><strong>Regulatory-Compliant Split Settlement:</strong> By integrating Razorpay Route for direct tenant payouts, the platform avoids acting as an intermediary fund-holder, reducing payment aggregator regulatory exposure.</li>
+  <li><strong>End-to-End Agile Process Demonstration:</strong> The two-phase milestone-driven build, with mandatory Docker/CI test gates, demonstrates a disciplined end-to-end development methodology suitable for adoption in both academic and industry software projects.</li>
+</ol>
+
+<h3>1.5 Scope and Limitations</h3>
+<h4>In Scope</h4>
+<ul>
+  <li><strong>Phase 1 Core Application (P0–P6):</strong> Authentication (OTP-verified), role-based access (Admin, Trip Staff, Trekker), trek lifecycle with approval gate, race-safe booking, Razorpay sandbox payments, ticketing, REST API, and session security on SQLite.</li>
+  <li><strong>Phase 2 Multi-Tenant SaaS Layer (P7–P14):</strong> Multi-tenancy and per-tenant branding; the Platform Admin control plane; dynamic roles and protected capabilities; anonymous public browsing; PostgreSQL 15+ as the shared multi-tenant database; Razorpay Route split payments; group bookings, waitlists, coupons, tiered refund policies, GST PDF invoicing, and manual/offline bookings with admin sign-off; structured itineraries, media galleries, and verified reviews; WhatsApp, email, and SMS communication with consent tracking; multi-turn ticketing; encrypted backups and load monitoring; Chart.js dashboards, HTML5/JS validation, responsive Bootstrap 5 UI, Playwright E2E suites, and GitHub Actions CI gates.</li>
+</ul>
+<h4>Out of Scope (Limitations)</h4>
+<ul>
+  <li>Self-serve tenant signup (onboarding is deliberately manual via the Platform Admin console).</li>
+  <li>Live identity/KYC verification on bookings.</li>
+  <li>A generalized multi-step approval-chain system.</li>
+  <li>A platform or tenant pause capability.</li>
+  <li>A Redis-backed distributed cache and rate limiter (current rate limiting and scheduled jobs are pinned to a single running instance).</li>
+  <li>Non-Razorpay gateways and operation outside India.</li>
+</ul>
+
+<h3>1.6 Overview of the Report Structure</h3>
+<p>This report is organized into eight chapters. <strong>Chapter I</strong> introduces the background, problem statement, objectives, significance, scope, and limitations of TMA Platform. <strong>Chapter II</strong> presents a literature review of multi-tenant SaaS architectures, role-based access control, concurrency control in booking systems, payment gateway integration, and related work. <strong>Chapter III</strong> describes the project profile, vision, system structure, and feature set. <strong>Chapter IV</strong> explains the end-to-end development methodology, two-phase system architecture, technology stack, module design, testing strategy, and deployment architecture. <strong>Chapter V</strong> details the implementation environment, phase-wise project execution, milestone timeline, challenges solved, and lessons learned. <strong>Chapter VI</strong> presents the results — including application screenshots, test verification results, comparison with objectives, and limitations. <strong>Chapter VII</strong> summarizes conclusions and future scope, and <strong>Chapter VIII</strong> reflects on the learning outcomes gained during the project.</p>
+<div class="page-break"></div>
+
+<!-- ==================================================================== -->
+<!-- CHAPTER II — LITERATURE REVIEW -->
+<!-- ==================================================================== -->
+<h2>CHAPTER – II<br>LITERATURE REVIEW</h2>
+
+<h3>2.1 Multi-Tenant SaaS Architecture</h3>
+<p>Multi-tenancy is a software architecture pattern in which a single instance of an application serves multiple independent customers ("tenants"), each with logically isolated data, configurations, and user bases, while sharing the same underlying infrastructure. According to Bezemer and Zaidman (2010), multi-tenancy is "the most distinctive architectural property of SaaS applications" and introduces three primary isolation models: <strong>separate databases</strong> (one database per tenant), <strong>separate schemas</strong> (one schema per tenant within a shared database), and <strong>shared schemas</strong> (all tenants share the same tables, differentiated by a tenant identifier column). Each model offers a distinct trade-off between isolation strength, operational complexity, and infrastructure cost.</p>
+
+<p>Recent research by Krebs et al. (2024) in the <em>Indian Journal of Computer Science and Technology</em> identifies cell-based architecture as an emerging best practice for hyper-scale SaaS deployments, where microservices and databases are grouped into self-contained "cells" to limit blast radius during outages. However, for small-to-medium SaaS applications — particularly those serving fewer than a thousand tenants — the shared-schema model with row-level security (RLS) or ORM-level filtering remains the optimal balance of cost and isolation, as documented in AWS's SaaS Lens for multi-tenant architectures (AWS, 2024).</p>
+
+<p>TMA Platform adopts the shared-schema approach with an ORM-level tenant filter (TenantScopedMixin with SQLAlchemy's session-level with_loader_criteria), which automatically appends the tenant's organization_id to every query without developer involvement at each route. This positions TMA Platform between simple WHERE-clause filtering (which is error-prone and relies on developer discipline) and full row-level security policies (which require PostgreSQL-specific configuration and complicate application-level testing).</p>
+
+<h3>2.2 Role-Based Access Control in Web Applications</h3>
+<p>Role-Based Access Control (RBAC) is a widely adopted access governance model in which permissions are assigned to roles rather than individual users, and users acquire permissions by being assigned to roles (Sandhu et al., 1996). The NIST RBAC Reference Model (Ferraiolo et al., 2001) defines four components: Core RBAC, Hierarchical RBAC, Static Separation of Duty, and Dynamic Separation of Duty.</p>
+
+<p>In traditional web applications, RBAC is implemented through fixed, developer-defined roles (e.g., Admin, Staff, User) with hardcoded permission checks. While simple to implement, this approach becomes inflexible when tenant organizations need to define their own role structures. Dynamic RBAC systems, such as those used in enterprise SaaS platforms like Salesforce and AWS IAM, allow administrators to compose custom roles from granular capabilities.</p>
+
+<p>However, dynamic RBAC introduces a privilege-escalation risk: if the role builder allows administrators to grant any capability, a malicious or careless administrator could create a role that grants itself the ability to manage other roles, effectively achieving unrestricted access. TMA Platform addresses this through a two-tier permission architecture: regular capabilities (freely assignable via the role builder) and protected capabilities (tenant settings, payout configuration, manual-booking sign-off, role management) that are enforced by a non-delegable ownership check against the organization's tenant_admin_user_id, completely outside the editable role tables. This design draws on the principle of "capability confinement" described in operating systems security literature (Dennis and Van Horn, 1966) and adapts it to a SaaS role-builder context.</p>
+
+<h3>2.3 Concurrency Control in Booking Systems</h3>
+<p>Concurrency control is a fundamental challenge in any booking or reservation system where multiple users may attempt to reserve the same limited resource simultaneously. The classic "lost update" problem (Bernstein et al., 1987) occurs when two transactions read the same slot count, both determine that capacity is available, and both decrement the count — resulting in overbooking.</p>
+
+<p>Two primary strategies are employed in practice: <strong>optimistic concurrency control</strong> (using version numbers or timestamps to detect conflicts at commit time) and <strong>pessimistic concurrency control</strong> (using database-level locks to prevent concurrent access to the contested resource). For booking systems where the cost of a conflict is high (financial commitments, customer expectations, regulatory obligations), pessimistic locking is generally preferred because it prevents conflicts rather than merely detecting them after the fact.</p>
+
+<p>PostgreSQL provides the SELECT … FOR UPDATE clause, which acquires an exclusive row-level lock on the selected rows until the transaction completes. This mechanism is widely recommended for booking and inventory systems (PostgreSQL Documentation, 2024; Kleppmann, 2017). TMA Platform uses SELECT … FOR UPDATE at two critical points: (1) at booking initiation, when the trek row is locked and the available_slots count is verified before creating a pending booking, and (2) at webhook confirmation, when the same trek row is re-locked inside confirm_payment() to perform the final slot decrement, preventing the TOCTOU (Time-of-Check-Time-of-Use) vulnerability that arises when the payment gateway's asynchronous callback arrives after a brief delay.</p>
+
+<h3>2.4 Payment Gateway Integration and Split Settlements</h3>
+<p>Payment gateway integration in multi-tenant platforms introduces two architectural concerns beyond simple checkout: <strong>tenant identification in asynchronous webhooks</strong> and <strong>regulatory compliance of fund settlement flows</strong>.</p>
+
+<p>Payment gateways such as Razorpay, Stripe, and PayPal use webhook callbacks to asynchronously notify the application of payment outcomes (capture, failure, refund). These webhooks carry the gateway's internal identifiers (order_id, payment_id) but have no inherent knowledge of the application's multi-tenant context. The application must therefore maintain an unbroken chain from the gateway order identifier back to the tenant's booking and organization, as described by the Razorpay API Documentation (Razorpay, 2024).</p>
+
+<p>Split settlement — where a portion of each payment is automatically routed to a designated sub-account (the tenant) while the platform retains a commission — is supported by Razorpay Route (India), Stripe Connect (global), and PayPal Commerce Platform. This architecture is significant because it avoids the regulatory burden of acting as a payment aggregator: the platform never holds customer funds in its own settlement account, as funds flow directly from the payment gateway to each tenant's linked bank account with the platform's commission deducted at capture time (Reserve Bank of India, Guidelines for Regulation of Payment Aggregators and Payment Gateways, 2020).</p>
+
+<h3>2.5 Related Work and Existing Systems</h3>
+<p>Several existing systems and academic projects address subsets of the problem domain tackled by TMA Platform. A comparative analysis of four significant related works is presented below:</p>
+
+<p><strong>1. TrekTrail — Open-Source Trek Booking System (GitHub, 2023):</strong> TrekTrail is an open-source Django-based trek booking application that provides basic trek listing, user registration, and payment integration via Stripe. It supports a single-operator deployment model with fixed Admin/User roles. While it demonstrates clean Django ORM usage and Stripe checkout integration, it lacks multi-tenancy, dynamic RBAC, group-booking concurrency control, itinerary management, and consent-aware communication features.</p>
+
+<p><strong>2. TravelPerk — Multi-Tenant Travel Management SaaS (Commercial, 2024):</strong> TravelPerk is a commercial travel management platform serving corporate travel programs. It offers multi-tenancy with organization-level isolation, dynamic role management, and multiple payment gateway integrations. However, it is designed for corporate business travel (flights, hotels, car rentals) rather than adventure trekking, and does not address trek-specific features such as altitude-graded route classification, group-booking with participant manifests, or outdoor expedition itinerary management.</p>
+
+<p><strong>3. Multi-Tenant E-Commerce Platform — Academic Research (Sharma and Gupta, 2024):</strong> Sharma and Gupta (2024) presented a research paper on designing a multi-tenant e-commerce platform using Django and PostgreSQL's row-level security policies. Their work demonstrates effective tenant isolation and discusses performance benchmarks for shared-schema multi-tenancy. However, their focus is on product catalog and order management rather than the booking concurrency, split settlement, and consent-aware communication challenges specific to service-booking platforms.</p>
+
+<p><strong>4. Frappe/ERPNext — Open-Source Multi-Tenant ERP (2024):</strong> Frappe is an open-source Python web framework that supports multi-tenancy through a separate-database model, where each tenant site has its own MariaDB/PostgreSQL database. ERPNext, built on Frappe, provides comprehensive business modules including HR, accounting, and project management. While architecturally mature, the separate-database model incurs significant infrastructure overhead per tenant and does not address the shared-schema isolation, booking concurrency, or adventure-tourism-specific challenges that TMA Platform targets.</p>
+
+<h3>2.6 Research Gap and Contribution</h3>
+<p>The literature review reveals that while multi-tenant SaaS architecture, RBAC, concurrency control, and payment integration are individually well-studied, no existing open-source or academic project integrates all five of the following capabilities in a single platform designed for the adventure tourism domain:</p>
+<ol>
+  <li>Structural ORM-level tenant isolation (not mere WHERE-clause filtering)</li>
+  <li>Dynamic capability-based RBAC with protected owner capabilities</li>
+  <li>PostgreSQL row-level locked group-booking concurrency control with asynchronous webhook confirmation</li>
+  <li>Regulatory-compliant split payment settlement (Razorpay Route)</li>
+  <li>Consent-aware omnichannel communication with send-time re-filtering</li>
+</ol>
+
+<p><strong>Table 2.1: Comparison of Related Systems and Platforms</strong></p>
+<table>
+  <tr>
+    <th>Feature</th>
+    <th>TrekTrail</th>
+    <th>TravelPerk</th>
+    <th>Sharma &amp; Gupta (2024)</th>
+    <th>Frappe/ERPNext</th>
+    <th>TMA Platform</th>
+  </tr>
+  <tr><td>Multi-Tenancy</td><td>No</td><td>Yes</td><td>Yes (RLS)</td><td>Yes (Separate DB)</td><td>Yes (ORM Filter)</td></tr>
+  <tr><td>Dynamic RBAC</td><td>No (Fixed Roles)</td><td>Yes</td><td>No</td><td>Partial</td><td>Yes + Protected</td></tr>
+  <tr><td>Booking Concurrency Control</td><td>No</td><td>N/A</td><td>No</td><td>No</td><td>Yes (Row Locks)</td></tr>
+  <tr><td>Split Payments</td><td>No</td><td>Yes (Corporate)</td><td>No</td><td>No</td><td>Yes (Razorpay Route)</td></tr>
+  <tr><td>Trek-Specific Features</td><td>Basic</td><td>No</td><td>No</td><td>No</td><td>Comprehensive</td></tr>
+  <tr><td>Consent-Aware Communication</td><td>No</td><td>Partial</td><td>No</td><td>No</td><td>Yes (Send-time)</td></tr>
+  <tr><td>Open Source</td><td>Yes</td><td>No</td><td>Academic</td><td>Yes</td><td>Yes</td></tr>
+</table>
+
+<p>TMA Platform addresses this gap by providing a unified solution that is both domain-specific (adventure trekking) and architecturally rigorous (structural tenant isolation, concurrency safety, split settlement, and consent compliance), making it a contribution to both the applied SaaS engineering literature and the adventure tourism technology ecosystem.</p>
+<div class="page-break"></div>
+
+<!-- ==================================================================== -->
+<!-- CHAPTER III — PROJECT OVERVIEW -->
+<!-- ==================================================================== -->
+<h2>CHAPTER – III<br>PROJECT OVERVIEW</h2>
+
+<h3>3.1 Project Profile</h3>
+<p>TMA Platform is a multi-tenant, role-based SaaS web application built from scratch in two phases (P0–P6 and P7–P14) with Python 3.11, Flask, SQLAlchemy 2.x, and PostgreSQL 15+, orchestrated via Docker Compose. The first phase ran on SQLite, and the second phase moved the data layer to PostgreSQL. It enables multiple independent trekking operators to run custom-branded public storefronts, concurrent group-booking engines, Razorpay Route split settlements, dynamic staff role hierarchies, consent-checked omnichannel campaigns, and multi-turn customer support threads on one shared infrastructure.</p>
+<ul>
+  <li><strong>Phase 1 (P0–P6) — Core Application:</strong> OTP-verified authentication, Admin, Trip Staff, and Trekker roles, the trek lifecycle with an approval gate, race-safe booking, Razorpay sandbox payments, ticketing, a REST API, and Flask-Login session security for a single trekking operator.</li>
+  <li><strong>Phase 2 (P7–P14) — Multi-Tenant SaaS Layer:</strong> Tenant resolution and isolation, the Platform Admin control plane, dynamic roles, the group-booking and Razorpay Route payment engine, trek content, consent-aware communication, multi-turn support, backups, and completion of dashboards, validation, E2E testing, and CI.</li>
+</ul>
+
+<h3>3.2 Project Vision and Objectives</h3>
+<p>The vision of TMA Platform is to eliminate both manual spreadsheet coordination failures and the duplicated cost of per-client software deployments. Its technical, business, and adoption targets are structured across three dimensions:</p>
+<ul>
+  <li><strong>Technical Outcomes:</strong> Zero cross-tenant data leakage incidents (verified by mandatory CI isolation suite); the booking and payment concurrency suite passing deterministically on PostgreSQL; and a target response time of under 300 ms p95 on booking and dashboard routes.</li>
+  <li><strong>Business Outcomes:</strong> Short onboarding time per tenant via the Platform Admin console; per-tenant split settlements that reconcile exactly against confirmed bookings; and self-service tenant management of roles, refund tiers, coupons, and branding.</li>
+  <li><strong>Adoption Outcomes:</strong> Zero marketing sends to transactional-only consenters; automated waitlist-to-booking conversion when slots free up; and verified participant review submission on completed treks.</li>
+</ul>
+
+<h3>3.3 System Structure</h3>
+<p>The system is organized into five architectural tiers. The host-based tenant resolution tier was added in Phase 2, while the other four tiers were first built in Phase 1 and extended in Phase 2:</p>
+<ol>
+  <li><strong>Host-Based Tenant Resolution Tier:</strong> Inspects request.host at the start of every request, matches it against the domains table, and binds g.organization_id (rejecting unmatched hosts with HTTP 404). The Platform Admin blueprint runs with no tenant context.</li>
+  <li><strong>Flask Blueprint &amp; Presentation Tier:</strong> Separates server-rendered Jinja2 + Bootstrap 5 views (for deterministic core flows) from Flask-RESTful JSON API resources (feeding Chart.js dashboards and tenant frontends).</li>
+  <li><strong>Framework-Agnostic Services Tier:</strong> Houses pure Python domain services (booking, payment, refund, waitlist, coupon, invoice, rbac, campaign, audience, ticket, itinerary, backup) with zero Flask request or session dependencies.</li>
+  <li><strong>SQLAlchemy ORM &amp; PostgreSQL 15+ Persistence Tier:</strong> Applies TenantScopedMixin and session-level with_loader_criteria across every tenant-owned table, paired with SELECT … FOR UPDATE row-level locks on trek capacity mutations.</li>
+  <li><strong>External Gateway &amp; Background Worker Tier:</strong> Connects Razorpay Route for split payouts, WhatsApp Cloud API / BSP, SendGrid / SES, and Twilio for consent-checked messaging, WeasyPrint / ReportLab for PDF generation, and APScheduler for background expiry jobs.</li>
+</ol>
+
+<h3>3.4 Features and Functionalities</h3>
+<p>The complete feature set of TMA Platform is organized into five functional domains:</p>
+<ol>
+  <li><strong>Multi-Tenant Storefronts &amp; Rich Content:</strong> Subdomain and custom DNS domain routing, per-tenant logos/colors/legal footers, anonymous public trek discovery, structured day-wise itineraries with PDF export, multi-image galleries, and verified post-trek reviews.</li>
+  <li><strong>Platform Admin Control Plane:</strong> Isolated Platform Admin login, tenant onboarding with forced-reset initial admin credentials, per-tenant Razorpay Route net money flow visibility, load monitoring, and audited cross-tenant log reads (platform_access_logs).</li>
+  <li><strong>Dynamic Roles &amp; Protected Capabilities:</strong> Custom role composition from a capability menu (@requires_capability), dynamic staff sidebars, and hardcoded owner checks (@protected_capability_required) that no editable role can ever grant.</li>
+  <li><strong>Booking Engine v2 &amp; Split Payments:</strong> PostgreSQL row-locked group bookings, asynchronous webhook confirmation (confirm_payment()), Razorpay Route split transfers, automated time-limited waitlist offers, tiered refund policy tables, discount coupons, manual offline bookings with admin sign-off, and sequential GST PDF invoices.</li>
+  <li><strong>Omnichannel Campaigns, Support v2 &amp; Backups:</strong> WhatsApp, Email, and SMS campaign composer with merge fields, JSONB audience segments, mandatory test-send workflow, send-time consent re-filtering, multi-turn ticket_messages support threads, and encrypted offsite per-tenant backups.</li>
+</ol>
+<div class="page-break"></div>
+
+<!-- ==================================================================== -->
+<!-- CHAPTER IV — METHODOLOGY -->
+<!-- ==================================================================== -->
+<h2>CHAPTER – IV<br>METHODOLOGY</h2>
+
+<h3>4.1 Development Methodology (End-to-End Agile Process)</h3>
+<p>TMA Platform follows an <strong>end-to-end Agile development methodology</strong> structured around a milestone-driven iterative process with continuous integration and automated verification at every stage. Unlike traditional waterfall approaches where design, implementation, and testing occur in sequential phases, the methodology adopted in this project integrates requirement analysis, design refinement, coding, testing, and deployment verification within each milestone iteration.</p>
+
+<p>The end-to-end development process is structured as follows:</p>
+
+<ol>
+  <li><strong>Requirements Engineering and Decision Logging:</strong> Before each milestone, functional and non-functional requirements were documented in a Project Definition Report (PDR) and Technical Design Report (TDR). Open engineering decisions — such as the choice between SQLAlchemy's with_loader_criteria vs. PostgreSQL Row-Level Security for tenant isolation, or the choice between optimistic vs. pessimistic concurrency control — were logged in a formal Decision Log and resolved with documented rationale before implementation began.</li>
+
+  <li><strong>Architecture-First Design:</strong> Each milestone began with a system architecture review ensuring that new modules integrated cleanly with existing tiers. The Master Project Blueprint specified the exact directory structure, file ownership per milestone, and inter-module dependencies. This prevented architectural drift and ensured that no milestone introduced a new top-level folder or violated the layered separation between Flask blueprints, framework-agnostic services, and ORM models.</li>
+
+  <li><strong>Milestone-Driven Implementation:</strong> The 15 milestones (P0 through P14) were each developed on a dedicated Git branch. Each branch contained only the code, tests, and documentation for its designated scope. No branch was merged into the main trunk until all of its automated tests — unit, integration, and where applicable, concurrency and E2E — passed in the Docker-based CI environment.</li>
+
+  <li><strong>Test-Driven Verification at Six Levels:</strong> The testing strategy encompasses six automated levels, all executed via <code>docker compose run --rm test</code>:
+    <ul>
+      <li>Service-layer unit tests with mocked external providers</li>
+      <li>Flask route integration tests with authenticated sessions</li>
+      <li>PostgreSQL multi-threaded concurrency tests covering single-slot and group-booking race conditions</li>
+      <li>The cross-tenant isolation suite (required CI merge gate)</li>
+      <li>Protected-capability and send-time consent-filtering tests</li>
+      <li>Playwright E2E browser tests including public-browsing and tenant-onboarding journeys</li>
+    </ul>
+  </li>
+
+  <li><strong>Continuous Integration and Merge Gates:</strong> GitHub Actions enforces that every pull request must pass the full test suite before merge. The cross-tenant isolation suite is designated as a <em>required</em> CI check — meaning that even if all other tests pass, a failure in any isolation test blocks the merge.</li>
+
+  <li><strong>Containerized Deployment:</strong> The entire application — PostgreSQL 15+, the Flask web server, MailHog (for development email capture), and an isolated test service — runs inside Docker Compose. This ensures that every developer, CI runner, and deployment environment uses identical infrastructure, eliminating "works on my machine" discrepancies.</li>
+</ol>
+
+<p>The following diagram illustrates the end-to-end development methodology flow:</p>
+
+<div class="ascii-diagram">
+Fig. 4.3: End-to-End Development Methodology Flowchart
+
+  ┌──────────────────┐    ┌──────────────────┐    ┌──────────────────┐
+  │  Requirements    │───>│  Architecture    │───>│  Git Branch      │
+  │  Engineering     │    │  Design Review   │    │  Creation        │
+  │  (PDR/TDR/       │    │  (Blueprint      │    │  (One branch     │
+  │   Decision Log)  │    │   verification)  │    │   per milestone) │
+  └──────────────────┘    └──────────────────┘    └────────┬─────────┘
+                                                           │
+                                                           v
+  ┌──────────────────┐    ┌──────────────────┐    ┌──────────────────┐
+  │  CI Merge Gate   │<───│  Six-Level       │<───│  Implementation  │
+  │  (GitHub Actions │    │  Automated       │    │  (Code + Tests   │
+  │   required       │    │  Testing in      │    │   written        │
+  │   checks)        │    │  Docker          │    │   together)      │
+  └────────┬─────────┘    └──────────────────┘    └──────────────────┘
+           │
+           v
+  ┌──────────────────┐    ┌──────────────────┐
+  │  Merge to Main   │───>│  Docker Compose  │
+  │  (PR approved    │    │  Deployment      │
+  │   + tests pass)  │    │  (PostgreSQL +   │
+  └──────────────────┘    │   Web + MailHog) │
+                          └──────────────────┘
+</div>
+
+<h3>4.2 System Architecture Design</h3>
+<p>The system architecture evolved across two build phases. Phase 1 established the core application architecture, and Phase 2 added multi-tenant isolation, the platform control plane, and extended services around the same architectural skeleton.</p>
+
+<div class="ascii-diagram">
+Fig. 4.1: Phase 1 Architecture — Core Application (Milestones P0–P6)
+
+  [ Browser: Admin / Trip Staff / Trekker ]
+                 |
+                 v
+  [ Flask Application — Blueprints: auth, admin, staff, trekker, tickets, api ]
+                 |
+        +--------+------------------------------+
+        |                                        |
+        v                                        v
+  Server-Rendered Path                    JSON API Path
+  (Jinja2 + Bootstrap,                   (Flask-RESTful Resources —
+   all core flows)                        feeds Chart.js & clients)
+        |                                        |
+        +--------------------+-------------------+
+                             |
+                             v
+  Services Layer (booking_service, payment_service,
+                  ticket_service, trek_service, auth_service)
+                             |
+                             v
+               SQLAlchemy ORM  -->  SQLite Database
+                             |
+              +--------------+---------------+
+              |                              |
+              v                              v
+   Razorpay Sandbox API            SMTP / MailHog
+   (order + webhook)               (OTP + notifications)
+</div>
+
+<div class="ascii-diagram">
+Fig. 4.2: High-Level Multi-Tenant Architecture of TMA Platform (Phase 2, P7–P14)
+
+  [ Tenant frontends            ]   [ Platform Admin console ]   [ Public visitors ]
+  [ (subdomain / custom domain) ]   [ (own login, own session)]
+              |                                |
+              v                                v
+  [ before_request: Tenant Resolver ]   [ platform blueprint ]
+    host -> domains -> g.org_id          (no tenant context)
+              |                                |
+              v                                |
+  [ Flask monolith: auth, public, trekker,     |
+    staff, admin, tickets, api blueprints ]    |
+              |                                |
+     +--------+---------+                     |
+     v                   v                     |
+  Server-rendered   JSON API                   |
+  (Jinja2/BS5)     (Flask-RESTful)             |
+     |                   |                     |
+     +--------+---------+                     |
+              v                                |
+  Services layer (booking, payment, refund,    |
+  waitlist, coupon, invoice, rbac, campaign,   |
+  audience, ticket, itinerary, backup)         |
+              |                                |
+              v                                |
+  SQLAlchemy ORM + TenantScopedMixin  <--- logged, read-only ---+
+              |
+              v
+  PostgreSQL 15+ (organization_id on every tenant-owned table)
+              |
+     +--------+------------------+
+     v        v                  v
+  Razorpay   WhatsApp/Email   Encrypted offsite
+  Route      /SMS (consent     backups
+             checked at send)
+</div>
+
+<h3>4.3 Tools and Technologies</h3>
+<p><strong>Table 4.1: Tools and Technologies Used in TMA Platform</strong></p>
+<table>
+  <tr><th>Category</th><th>Library / Framework</th><th>Technical Role &amp; Purpose</th></tr>
+  <tr><td>Language / Runtime</td><td>Python 3.11</td><td>Core backend execution environment for the entire application.</td></tr>
+  <tr><td>Web Framework</td><td>Flask 3.x</td><td>Application-factory pattern with blueprints: auth, public, trekker, staff, admin, tickets, api, and platform.</td></tr>
+  <tr><td>ORM / Database</td><td>SQLAlchemy 2.x + PostgreSQL 15+</td><td>Relational schema, tenant-scoped queries, row-level locking (SELECT … FOR UPDATE), and JSONB audience filters; adopted in Phase 2 in place of the Phase 1 SQLite database.</td></tr>
+  <tr><td>Migrations</td><td>Alembic / Flask-Migrate</td><td>Versioned schema migrations on PostgreSQL, introduced in Phase 2.</td></tr>
+  <tr><td>Authentication</td><td>Flask-Login</td><td>Session-based login for tenant users; Platform Admin uses its own separate login path and session.</td></tr>
+  <tr><td>Forms &amp; CSRF</td><td>Flask-WTF</td><td>Server-side validation and CSRF protection on every form and mutating endpoint.</td></tr>
+  <tr><td>API Layer</td><td>Flask-RESTful</td><td>JSON resources consumed by tenant frontends and dashboards, with opaque identifiers in every response.</td></tr>
+  <tr><td>Payments</td><td>Razorpay SDK (Route)</td><td>Order creation, webhook-driven confirmation, and split settlement to each tenant's linked account.</td></tr>
+  <tr><td>Communication</td><td>WhatsApp Cloud API / BSP, SendGrid / SES, Twilio, MailHog</td><td>Production channels with consent checks at send time; MailHog serves local development and tests only.</td></tr>
+  <tr><td>Documents</td><td>WeasyPrint / ReportLab</td><td>Server-side PDF generation for itineraries and GST invoices.</td></tr>
+  <tr><td>Identifiers</td><td>UUID keys + Hashids</td><td>UUID primary keys on new tables; reversible encoded IDs at the HTTP boundary for the integer keys carried over from Phase 1.</td></tr>
+  <tr><td>Jobs &amp; Rate Limiting</td><td>APScheduler, Flask-Limiter</td><td>Stale-booking expiry, waitlist offer expiry, ticket purge, and throttling of authentication endpoints.</td></tr>
+  <tr><td>Frontend</td><td>Jinja2 + Bootstrap 5, Chart.js</td><td>Reference tenant frontend and Platform Admin console; role-specific dashboard charts.</td></tr>
+  <tr><td>Testing &amp; CI</td><td>pytest, Playwright, GitHub Actions</td><td>Unit, integration, concurrency, isolation, and E2E suites, with the isolation suite as a required CI gate.</td></tr>
+  <tr><td>Containerization</td><td>Docker + Docker Compose</td><td>Reproducible environment: PostgreSQL, web, MailHog (dev), and an isolated test service.</td></tr>
+  <tr><td>Version Control</td><td>Git / GitHub</td><td>One branch per milestone across both build phases (P0–P6 and P7–P14), merged by pull request only after its tests pass.</td></tr>
+</table>
+
+<h3>4.4 Module Design and Implementation</h3>
+<p>The platform is organized into the following modules. The Phase 1 core (authentication, roles, trek lifecycle, booking, sandbox payments, and ticketing) is the foundation on which each Phase 2 module was built, and every module was delivered as specified in the Master Project Blueprint.</p>
+
+<p><strong>Module 1 — Multi-Tenancy &amp; Tenant Resolution:</strong> A before_request hook matches request.host against the domains table and sets g.organization_id. Every tenant-owned model inherits TenantScopedMixin, adding organization_id and a session-level with_loader_criteria filter. New tables use UUID keys and Phase 1 integer keys are exposed as Hashids values, while accounts carry a validated mobile number and timestamped Terms/cookie consent.</p>
+
+<p><strong>Module 2 — Platform Admin Control Plane:</strong> Authenticates against a separate platform_admins table with no foreign key into tenant data. Onboards new tenants, views net money flow through Razorpay Route, monitors business/infrastructure load, and logs cross-tenant audit reads synchronously to platform_access_logs.</p>
+
+<p><strong>Module 3 — Dynamic Role &amp; Capability System:</strong> Tenant Admins build named roles from a shared capability menu enforced by @requires_capability. Protected capabilities (tenant settings, payouts, manual-booking toggle/sign-off, role management) are guarded by @protected_capability_required against tenant_admin_user_id.</p>
+
+<p><strong>Module 4 — Booking Engine v2 &amp; Split Payments (Flagship Module):</strong> Uses SELECT … FOR UPDATE on the trek row inside an explicit transaction. Availability is checked at initiation and again inside confirm_payment() on Razorpay's webhook (deriving tenant from gateway_order_id → payment → booking → trek), decrementing slot_count, initiating a Razorpay Route split transfer, and triggering waitlist offers when slots free up.</p>
+
+<p><strong>Module 5 — Manual Booking, Refunds, Coupons &amp; GST Invoicing:</strong> Supports offline staff bookings awaiting Tenant Admin sign-off, editable tiered refund tables (default: 14+ days: 100%, 7–13 days: 50%, 1–6 days: 25%, 0 days: 0%; force-cancellations refund 100% with apology notice), flat/percentage coupons, and sequential GST PDF invoices.</p>
+
+<p><strong>Module 6 — Trek Content &amp; Discovery:</strong> Structured day-wise itineraries (trek_itinerary_days and itinerary_elements) with branded PDF export, ordered image galleries, verified post-trek reviews, and staff-originated treks entering pending status.</p>
+
+<p><strong>Module 7 — Communication Platform:</strong> WhatsApp, email, and SMS channels with per-channel transactional vs. marketing consent, a merge-field campaign composer with JSONB audience segments, mandatory test-send (draft → tested → sent), and send-time consent re-filtering.</p>
+
+<p><strong>Module 8 — Ticketing &amp; Support v2:</strong> Multi-turn conversation threads stored in ticket_messages where only the raising Trekker can mark a ticket resolved, backed by 10-day (Query) and 90-day (Problem) retention purging.</p>
+
+<p><strong>Module 9 — Backup, Monitoring, Dashboards &amp; Hardening:</strong> Self-service encrypted offsite tenant backups (tenant_backups), hardened session cookies (HttpOnly, SameSite=Lax, Secure), rate limiting, indefinite financial/permission audit retention, and Chart.js dashboards.</p>
+
+<h3>4.5 Testing Strategy (Unit to E2E)</h3>
+<p>The platform is verified across six automated levels, all executed via <code>docker compose run --rm test</code>:</p>
+<ol>
+  <li><strong>Service-Layer Unit Tests:</strong> Domain services (booking_service, payment_service, refund_service, waitlist_service, etc.) are tested with mocked external providers (Razorpay API, SMTP, WhatsApp), verifying business logic in isolation from Flask request handling and database I/O.</li>
+  <li><strong>Flask Route Integration Tests:</strong> Each blueprint's routes are tested with authenticated sessions using Flask's test client, verifying correct HTTP status codes, template rendering, database state changes, and access control enforcement.</li>
+  <li><strong>PostgreSQL Concurrency Tests:</strong> Multi-threaded pytest tests simulate concurrent booking attempts on the same trek using real PostgreSQL connections, verifying that exactly one booking succeeds for single-slot races and that group-booking races correctly reject the booking that no longer fits.</li>
+  <li><strong>Cross-Tenant Isolation Suite:</strong> Dedicated tests create two organizations and verify that an organization-B session cannot read, write, or modify any organization-A data. This suite is a <em>required</em> CI merge gate — a failure in any isolation test blocks the pull request from merging.</li>
+  <li><strong>Protected-Capability and Consent-Filtering Tests:</strong> Tests verify that no custom role can ever be assigned a protected capability (422 PROTECTED_CAPABILITY response), and that marketing campaign sends exclude transactional-only consenters at send time.</li>
+  <li><strong>Playwright E2E Browser Tests:</strong> End-to-end browser tests cover public trek browsing, user registration, booking flows, tenant admin dashboard operations, and platform admin onboarding journeys, running against the full Docker Compose stack.</li>
+</ol>
+
+<h3>4.6 Deployment Architecture</h3>
+<p>The deployment environment uses Docker Compose to orchestrate four services:</p>
+<ul>
+  <li><strong>PostgreSQL 15+ Service:</strong> The shared relational database with organization_id on every tenant-owned table, running with persistent volume storage.</li>
+  <li><strong>Web Service:</strong> The Flask application running under Gunicorn with the application-factory pattern, handling both server-rendered HTML and JSON API requests.</li>
+  <li><strong>MailHog Service (Development Only):</strong> An SMTP capture tool that intercepts all outgoing emails during development and testing, providing a web UI for email inspection without sending real emails.</li>
+  <li><strong>Test Service:</strong> An isolated container that runs the full six-level test suite against a fresh PostgreSQL database, ensuring tests do not interfere with development data.</li>
+</ul>
+<p>For production deployment, the Docker Compose configuration includes Nginx as a reverse proxy with SSL termination, and the application connects to external production services (Razorpay, WhatsApp Cloud API, SendGrid/SES, Twilio) using environment-variable-driven configuration.</p>
+
+<div class="ascii-diagram">
+Fig. 4.4: Booking and Payment Concurrency Flow
+
+  Trekker clicks "Book Now"
+         │
+         v
+  ┌──────────────────────────┐
+  │ initiate_group_booking() │
+  │  SELECT trek             │
+  │  FOR UPDATE (row lock)   │
+  │  Check: status == "Open" │
+  │  Check: available_slots  │
+  │       >= group_size      │
+  │  Create booking (pending)│
+  │  Create participants     │
+  │  Create Razorpay order   │
+  └──────────┬───────────────┘
+             │
+             v
+  ┌──────────────────────────┐
+  │ Razorpay Checkout Modal  │
+  │ (client-side)            │
+  └──────────┬───────────────┘
+             │ (asynchronous webhook)
+             v
+  ┌──────────────────────────┐
+  │ confirm_payment()        │
+  │  Derive org from:        │
+  │  order_id -> payment ->  │
+  │  booking -> trek         │
+  │  SELECT trek             │
+  │  FOR UPDATE (row lock)   │
+  │  Re-check: slots >= n    │
+  │  IF yes:                 │
+  │    Decrement slots       │
+  │    Mark booking "booked" │
+  │    Route split transfer  │
+  │    Generate GST invoice  │
+  │  IF no:                  │
+  │    Cancel booking        │
+  │    Full refund           │
+  │    Offer to waitlist     │
+  └──────────────────────────┘
+</div>
+<div class="page-break"></div>
+
+<!-- ==================================================================== -->
+<!-- CHAPTER V — IMPLEMENTATION -->
+<!-- ==================================================================== -->
+<h2>CHAPTER – V<br>IMPLEMENTATION</h2>
+
+<h3>5.1 Development Environment</h3>
+<p>The development environment for TMA Platform consists of the following components:</p>
+<ul>
+  <li><strong>Operating System:</strong> Ubuntu 22.04 LTS (development), with Docker Compose for cross-platform reproducibility.</li>
+  <li><strong>IDE:</strong> Visual Studio Code with Python, Docker, and Git extensions.</li>
+  <li><strong>Runtime:</strong> Python 3.11 with pip-managed dependencies specified in requirements.txt.</li>
+  <li><strong>Database:</strong> SQLite (Phase 1 development and unit testing), PostgreSQL 15+ (Phase 2 onwards, running inside Docker).</li>
+  <li><strong>Containerization:</strong> Docker + Docker Compose (four services: PostgreSQL, web, MailHog, test).</li>
+  <li><strong>Version Control:</strong> Git with GitHub for repository hosting, pull requests, and GitHub Actions CI.</li>
+  <li><strong>Third-Party Mocking:</strong> All third-party services (Razorpay, WhatsApp, SendGrid, Twilio) are mocked in the test suite so that verification requires no paid live network calls.</li>
+</ul>
+
+<h3>5.2 Phase-wise Project Execution</h3>
+<p>The project was executed across two distinct phases, with each phase organized into discrete milestones:</p>
+
+<h4>Phase 1 (P0–P6) — Core Application</h4>
+<p>Application-factory Flask app with auth, admin, staff, trekker, tickets, and api blueprints; role_required, staff_owns_trek, and ticket_access_required decorators; Admin management of treks, staff, users, bookings, payments, reports, and audit logs; Staff dashboard, trek management, and participant views; Trekker browse, detail, booking, payment, and booking history; a shared ticketing blueprint (Query and Problem tickets); the Razorpay sandbox webhook and a full Flask-RESTful resource set; domain services for auth, booking, payment, ticket, trek, notification, and history; password-reset tokens and audit logging; and pytest booking-race tests, with API integration and Flask-Login security hardening completed in P6.</p>
+<p><strong>Outcome:</strong> A complete single-operator trekking management application with race-safe booking. The remaining P6 enhancements (Chart.js, HTML5/JS validation, responsive pass, Playwright E2E) were deferred to P14.</p>
+
+<h4>Phase 2 (P7–P14) — Multi-Tenant SaaS Layer</h4>
+<p><strong>P7 — Platform Foundation:</strong> PostgreSQL 15+ with Alembic migrations; organizations and domains tables; TenantScopedMixin with session-level loader criteria on every tenant-owned table; the host-based tenant resolver; public browse and trek-detail routes; UUID keys with Hashids at the HTTP boundary; mandatory, country-code-validated mobile numbers; cookie-consent and Terms acceptance timestamps; and the site-wide footer with a Request-a-Call form (call_requests).</p>
+
+<p><strong>P8 — Identity &amp; Access Governance:</strong> A platform_admins table with its own login path; the Platform Admin blueprint (dashboard, tenant onboarding, and a cross-tenant audit viewer logged to platform_access_logs); roles, capabilities, and role_capabilities tables; the dynamic role-builder UI; the @requires_capability and @protected_capability_required decorators; and the tests/isolation suite as a required CI gate.</p>
+
+<p><strong>P9 — Booking &amp; Money Engine v2:</strong> SELECT … FOR UPDATE row locking with the booking-race suite extended to group bookings; booking_participants and slot_count; waitlist entries with promotion and expiry jobs; self-cancel (tiered refund) and force-cancel (apology notice, mandatory full refund) paths with slot-count correction; per-tenant refund policies, coupons, and redemptions; GST invoices with email delivery; manual/offline booking with a protected organization-level toggle and a Tenant Admin sign-off queue; and Razorpay Route split settlement.</p>
+
+<p><strong>P10 — Trek Content &amp; Discovery:</strong> Structured day-wise itineraries (trek_itinerary_days and itinerary_elements) with branded PDF export; the trek_media image gallery; trek_reviews gated to a completed booking, one per booking; and staff-created treks that land unassigned in pending status until the Tenant Admin assigns an owner and approves them.</p>
+
+<p><strong>P11 — Communication Platform:</strong> Production WhatsApp (Meta Cloud API / BSP), email, and SMS integrations, with MailHog kept for local development and tests only; notification_consents (transactional vs. marketing, per channel) and notification_preferences; consent enforcement inside the send path itself; message campaigns with merge-field templating, the audience-segment builder, and a mandatory test-send; and point-of-contact reveal-timing logic.</p>
+
+<p><strong>P12 — Support v2:</strong> The ticket_messages table and a reworked ticket detail view that runs as a conversation thread, with the ticket staying open until the raising Trekker marks it resolved.</p>
+
+<p><strong>P13 — Backup, Monitoring &amp; Hardening:</strong> The tenant_backups table with a Tenant Admin self-serve trigger and export; Platform Admin full-platform and per-tenant encrypted offsite backup and restore with a defined retention window; business-load and infrastructure-load monitoring views; and remaining hardening in session management and indefinite audit-log retention with export tooling.</p>
+
+<p><strong>P14 — Finish Paused P6 Enhancements:</strong> Chart.js dashboards rendered from the existing JSON endpoints; HTML5/JS client-side validation; a Bootstrap responsive pass across every screen; the Playwright E2E suite, including public-browsing and tenant-onboarding journeys; the GitHub Actions CI workflow with the isolation suite as a required gate; and final documentation and packaging.</p>
+
+<h3>5.3 Timeline and Milestone Dependencies</h3>
+<p><strong>Table 5.1: Phase-wise Project Timeline and Milestone Dependencies</strong></p>
+<table>
+  <tr><th>Phase</th><th>Focus</th><th>Depends on</th><th>Status</th></tr>
+  <tr><td>P0–P6</td><td>Phase 1 — Core Application: OTP-verified authentication, Admin / Trip Staff / Trekker roles, trek lifecycle with approval gate, race-safe booking, Razorpay sandbox payments, ticketing, REST API, and session security (remaining P6 enhancements deferred to P14)</td><td>—</td><td>Delivered</td></tr>
+  <tr><td>P7</td><td>Platform Foundation: PostgreSQL, organization-scoped schema, tenant resolution, public browsing, opaque IDs, mandatory mobile, consent capture, footer and call-request form</td><td>P0–P6</td><td>Delivered</td></tr>
+  <tr><td>P8</td><td>Identity &amp; Access Governance: Platform Admin console, dynamic roles, protected capabilities, isolation suite</td><td>P7</td><td>Delivered</td></tr>
+  <tr><td>P9</td><td>Booking &amp; Money Engine v2: PostgreSQL locking, group bookings, waitlist, refunds, coupons, manual booking, Route split payments, GST invoices</td><td>P7, P8</td><td>Delivered</td></tr>
+  <tr><td>P10</td><td>Trek Content &amp; Discovery: itineraries and PDF export, media gallery, reviews, staff-created treks</td><td>P7, partly P8</td><td>Delivered</td></tr>
+  <tr><td>P11</td><td>Communication Platform: WhatsApp, email, SMS, consent model, campaign composer</td><td>P7, P8</td><td>Delivered</td></tr>
+  <tr><td>P12</td><td>Support v2: multi-turn ticket threads</td><td>Parallel</td><td>Delivered</td></tr>
+  <tr><td>P13</td><td>Backup, Monitoring &amp; Hardening: tenant backups, load monitoring, session and audit hardening</td><td>P7, P8</td><td>Delivered</td></tr>
+  <tr><td>P14</td><td>Finish paused enhancements: Chart.js, HTML5/JS validation, responsive pass, Playwright E2E, CI, packaging</td><td>Any time</td><td>Delivered</td></tr>
+</table>
+
+<h3>5.4 Resource Allocation</h3>
+<p>The platform was developed individually by the student using open-source Python packages, Docker Compose containers, and mocked third-party providers in the automated test suite, so that verification requires no paid live network calls. The following resources were utilized:</p>
+<ul>
+  <li><strong>Human Resource:</strong> Single developer (Abhishek Pathak) — full-stack development, testing, documentation, and deployment.</li>
+  <li><strong>Compute:</strong> Local development machine with Docker Desktop; GitHub Actions free tier for CI.</li>
+  <li><strong>Third-Party Services (Development/Test):</strong> Razorpay Sandbox (free test mode), MailHog (open-source SMTP capture), mocked WhatsApp/SendGrid/Twilio APIs.</li>
+  <li><strong>Production Hosting:</strong> AWS EC2 instance with Docker Compose deployment, Nginx reverse proxy, and Let's Encrypt SSL certificates.</li>
+</ul>
+
+<h3>5.5 Challenges Faced and Solutions</h3>
+<p><strong>Table 5.2: Challenges Faced and Technical Solutions Implemented</strong></p>
+<table>
+  <tr><th>Identified Challenge</th><th>Implemented Technical Solution</th></tr>
+  <tr><td>Cross-tenant data leakage: a query missing its organization filter could expose one tenant's data to another.</td><td>TenantScopedMixin with a session-level loader-criteria filter on g.organization_id, a code-review gate for new models, and a dedicated isolation test suite made a required CI check.</td></tr>
+  <tr><td>Moving booking concurrency control from Phase 1's SQLite BEGIN IMMEDIATE lock to PostgreSQL, which has no equivalent, where a naive port could reintroduce double booking.</td><td>Locking implemented as SELECT … FOR UPDATE on the trek row, both re-check points preserved, and the Phase 1 concurrency suite run on PostgreSQL and extended with a group-booking race case.</td></tr>
+  <tr><td>Privilege escalation through a flexible role-builder.</td><td>Protected capabilities enforced by @protected_capability_required against tenant_admin_user_id, never the role tables, with a redundant API-level 422 check and tests proving no role can reach them.</td></tr>
+  <tr><td>Razorpay's webhook carries no tenant context.</td><td>confirm_payment() derives the organization strictly from the stored gateway_order_id → payment → booking → trek chain and verifies it resolves to exactly one organization.</td></tr>
+  <tr><td>Marketing messages reaching customers who consented only to transactional contact (messaging-policy violation).</td><td>Consent re-queried at send time, audience segments intersected with the consent table, a mandatory test-send, and dedicated consent-filtering tests.</td></tr>
+  <tr><td>Payment Aggregator regulatory exposure from handling funds for many businesses.</td><td>Razorpay Route split settlement so funds go directly to each tenant; formal confirmation from the business's compliance advisor is retained as a go-live prerequisite.</td></tr>
+  <tr><td>Rate limiting and scheduled jobs assume a single running instance.</td><td>Both explicitly pinned to one instance and documented as a scaling blocker until the deferred Redis-backed store is introduced.</td></tr>
+</table>
+
+<h3>5.6 Lessons Learned</h3>
+<p>This project demonstrated several important software engineering principles:</p>
+<ol>
+  <li><strong>Structural Enforcement over Developer Discipline:</strong> Multi-tenant isolation, privilege boundaries, and payment concurrency must be enforced structurally at the ORM and service choke points rather than through scattered UI or view-level checks. A single missing WHERE clause in one route can leak an entire tenant's data.</li>
+  <li><strong>Two-Phase Migration Strategy:</strong> Building the core application on SQLite (Phase 1) and then migrating to PostgreSQL (Phase 2) proved effective because it allowed rapid prototyping of business logic without database infrastructure overhead, while the migration to PostgreSQL forced a disciplined review of every query for correctness under a more sophisticated locking and isolation model.</li>
+  <li><strong>Test Gates as Non-Negotiable Quality Barriers:</strong> Making the cross-tenant isolation suite a required CI check ensured that no developer (including the author) could merge code that introduced a tenant isolation regression, even under time pressure.</li>
+  <li><strong>Framework-Agnostic Service Design:</strong> By keeping all business logic in pure Python service modules with no Flask request or session dependencies, the same services can be tested in isolation, reused across blueprints, and potentially extracted to a different framework in the future.</li>
+</ol>
+<div class="page-break"></div>
+
+<!-- ==================================================================== -->
+<!-- CHAPTER VI — RESULTS AND DISCUSSION -->
+<!-- ==================================================================== -->
+<h2>CHAPTER – VI<br>RESULTS AND DISCUSSION</h2>
+
+<h3>6.1 Project Output and Screenshots</h3>
+<p>The primary output of this project is the fully containerized TMA Platform, deployed and serving multiple branded trekking tenants from a single shared backend and PostgreSQL 15+ database. The platform is accessible via tenant-specific subdomains (e.g., tma.tenant1.abhishekpathak.site) and the Platform Admin console (tma.abhishekpathak.site).</p>
+
+<p>The following screenshots demonstrate the key interfaces of the deployed platform. All images are presented in grayscale for print compatibility.</p>
+
+<h4>A. Platform Admin Console</h4>
+
+<div class="fig-container">
+  <img src="report_images/fig_platform_dashboard.png" alt="Platform Admin Dashboard">
+  <p class="fig-caption">Fig. 6.1: Platform Admin — Dashboard Overview showing total organizations, active tenants, suspended tenants, global bookings, tenant organization list with primary domains and status, net route revenue engine with Razorpay Route integration, and infrastructure load metrics.</p>
+</div>
+
+<div class="fig-container">
+  <img src="report_images/fig_organizations_list.png" alt="Organizations List">
+  <p class="fig-caption">Fig. 6.2: Platform Admin — Organizations List showing tenant directory with primary domains, subscription plans, status indicators, route linkage status, user counts, and booking counts for each registered organization.</p>
+</div>
+
+<div class="fig-container">
+  <img src="report_images/fig_onboard_organization.png" alt="Onboard Organization Form">
+  <p class="fig-caption">Fig. 6.3: Platform Admin — Onboard Organization Form showing tenant provisioning fields including organization name, tenant subdomain assignment, UI theme/directory selection, SaaS subscription tier, and initial tenant administrator credentials.</p>
+</div>
+
+<div class="fig-container">
+  <img src="report_images/fig_system_monitoring.png" alt="System Monitoring">
+  <p class="fig-caption">Fig. 6.4: Platform Admin — System &amp; Business Monitoring showing aggregate business metrics (GMV, platform commission, global users, active expeditions), RAM/memory usage, disk storage pressure, CPU &amp; server health, and HTTP traffic &amp; ingress telemetry with live request stream.</p>
+</div>
+
+<div class="fig-container">
+  <img src="report_images/fig_backups_disaster_recovery.png" alt="Backups and Disaster Recovery">
+  <p class="fig-caption">Fig. 6.5: Platform Admin — Backups &amp; Disaster Recovery showing scope selection (full platform or targeted tenant), backup trigger, and archive snapshot listing with backup ID, type/scope, tenant target, size, timestamps, status, and action controls.</p>
+</div>
+
+<div class="fig-container">
+  <img src="report_images/fig_cross_tenant_audit_trail.png" alt="Cross-Tenant Audit Trail">
+  <p class="fig-caption">Fig. 6.6: Platform Admin — Cross-Tenant Audit Trail showing immutable log of superadministrator access, exports, and tenant management actions with meta-audit notice confirming that all accesses are recorded and cannot be purged.</p>
+</div>
+
+<div class="fig-container">
+  <img src="report_images/fig_platform_profile_settings.png" alt="Profile and Security Settings">
+  <p class="fig-caption">Fig. 6.7: Platform Admin — Operator Profile &amp; Security Settings showing profile details management (email, display name) and password change functionality for the platform operator account.</p>
+</div>
+
+<div class="page-break"></div>
+
+<h4>B. Tenant Admin Dashboard (Per-Organization)</h4>
+
+<div class="fig-container">
+  <img src="report_images/fig_tenant_admin_dashboard.png" alt="Tenant Admin Dashboard">
+  <p class="fig-caption">Fig. 6.8: Tenant Admin — Super Admin Dashboard showing real-time overview of revenue (GMV), total bookings, total treks, total users, total staff, and campaigns &amp; outreach metrics, with direct navigation links to each management section.</p>
+</div>
+
+<div class="fig-container">
+  <img src="report_images/fig_roles_capabilities.png" alt="Roles and Capabilities">
+  <p class="fig-caption">Fig. 6.9: Tenant Admin — Roles &amp; Capabilities Management showing the dynamic role builder with custom role definitions (Finance, Support, Trek Coordinator), role types, capability counts, assigned staff counts, and edit/delete actions.</p>
+</div>
+
+<div class="fig-container">
+  <img src="report_images/fig_coupon_codes.png" alt="Coupon Codes">
+  <p class="fig-caption">Fig. 6.10: Tenant Admin — Coupon Codes Management showing the promotional coupon system with fields for code, discount amount/percentage, validity period, usage tracking (used/max), minimum booking amount, status, and management actions.</p>
+</div>
+
+<div class="fig-container">
+  <img src="report_images/fig_reports_charts.png" alt="Reports and Charts">
+  <p class="fig-caption">Fig. 6.11: Tenant Admin — Reports &amp; Charts showing Chart.js-rendered analytics including bookings over time (line chart) and treks by status (donut chart) for data-driven operational insights.</p>
+</div>
+
+<div class="page-break"></div>
+
+<h4>C. Trekker Portal (Public-Facing Tenant Storefront)</h4>
+
+<div class="fig-container">
+  <img src="report_images/fig_active_expedition_routes.jpg" alt="Active Expedition Routes">
+  <p class="fig-caption">Fig. 6.12: Trekker Portal — Active Expedition Routes showing the public-facing route directory with trek cards displaying difficulty grade, duration, expedition fee, available slots, location tags, and filtering options by technical grade and mountain region.</p>
+</div>
+
+<div class="fig-container">
+  <img src="report_images/fig_trek_detail_page.jpg" alt="Trek Detail Page">
+  <p class="fig-caption">Fig. 6.13: Trekker Portal — Trek Detail Page showing the full expedition information including technical grade, expedition duration, expedition window (dates), route overview &amp; terrain description, pricing, availability status, and the "Reserve Expedition Slot" call-to-action.</p>
+</div>
+
+<div class="fig-container">
+  <img src="report_images/fig_booking_confirmation.jpg" alt="Booking Confirmation">
+  <p class="fig-caption">Fig. 6.14: Trekker Portal — Booking Confirmation &amp; Payment page showing trek summary, promotional coupon application field, lead participant details (pre-filled from profile), payment breakdown with per-person pricing and total amount, and the Razorpay checkout integration button.</p>
+</div>
+
+<div class="page-break"></div>
+
+<h4>D. Screenshot Gallery Summary Table</h4>
+<p><strong>Table 6.2: Screenshot Gallery — Platform and Tenant Interfaces</strong></p>
+<table>
+  <tr><th>Fig. No.</th><th>Interface</th><th>Screen Title</th><th>Key Elements Shown</th></tr>
+  <tr><td>Fig. 6.1</td><td>Platform Admin</td><td>Dashboard Overview</td><td>Tenant counts, global bookings, revenue engine, infrastructure load</td></tr>
+  <tr><td>Fig. 6.2</td><td>Platform Admin</td><td>Organizations List</td><td>Tenant directory, domains, plans, route linkage, user/booking counts</td></tr>
+  <tr><td>Fig. 6.3</td><td>Platform Admin</td><td>Onboard Organization</td><td>Provisioning form, subdomain, theme, subscription tier, admin credentials</td></tr>
+  <tr><td>Fig. 6.4</td><td>Platform Admin</td><td>System Monitoring</td><td>GMV, RAM, disk, CPU, HTTP traffic, live request stream</td></tr>
+  <tr><td>Fig. 6.5</td><td>Platform Admin</td><td>Backups &amp; Disaster Recovery</td><td>Scope selection, backup trigger, archive snapshots</td></tr>
+  <tr><td>Fig. 6.6</td><td>Platform Admin</td><td>Cross-Tenant Audit Trail</td><td>Immutable log, meta-audit notice, action history</td></tr>
+  <tr><td>Fig. 6.7</td><td>Platform Admin</td><td>Profile &amp; Security</td><td>Profile management, password change</td></tr>
+  <tr><td>Fig. 6.8</td><td>Tenant Admin</td><td>Super Admin Dashboard</td><td>Revenue, bookings, treks, users, staff, campaigns</td></tr>
+  <tr><td>Fig. 6.9</td><td>Tenant Admin</td><td>Roles &amp; Capabilities</td><td>Dynamic role builder, capability counts, staff assignments</td></tr>
+  <tr><td>Fig. 6.10</td><td>Tenant Admin</td><td>Coupon Codes</td><td>Promotional codes, discounts, validity, usage tracking</td></tr>
+  <tr><td>Fig. 6.11</td><td>Tenant Admin</td><td>Reports &amp; Charts</td><td>Bookings timeline, trek status distribution</td></tr>
+  <tr><td>Fig. 6.12</td><td>Trekker Portal</td><td>Active Expedition Routes</td><td>Route directory, trek cards, filters, slot availability</td></tr>
+  <tr><td>Fig. 6.13</td><td>Trekker Portal</td><td>Trek Detail Page</td><td>Grade, duration, dates, terrain, pricing, reservation CTA</td></tr>
+  <tr><td>Fig. 6.14</td><td>Trekker Portal</td><td>Booking Confirmation</td><td>Summary, coupon, participant details, payment breakdown</td></tr>
+</table>
+
+<div class="page-break"></div>
+
+<h3>6.2 Testing Results</h3>
+<p>The platform was verified across the Phase 1 test suite (P0–P6) and the Phase 2 multi-tenant SaaS verification suite (P7–P14). The following table summarizes the key test scenarios, expected behavior, observed results, and verification status.</p>
+
+<p><strong>Table 6.1: Test Scenarios, Expected Behavior, Observed Results and Status</strong></p>
+<table>
+  <tr><th>Test ID</th><th>Test Scenario</th><th>Expected Behavior</th><th>Observed Result</th><th>Status</th></tr>
+  <tr><td>TC-01</td><td>Two Trekkers race for the last slot of the same trek</td><td>Exactly one booking is confirmed; the other is cancelled and refunded</td><td>Row lock ensures sequential processing; one booking confirmed, one rejected with refund initiated</td><td>Pass</td></tr>
+  <tr><td>TC-02</td><td>Two group bookings together exceed remaining capacity, but neither alone would</td><td>The generalized slot check rejects the booking that no longer fits</td><td>Second group booking correctly rejected after first acquires lock and decrements slots</td><td>Pass</td></tr>
+  <tr><td>TC-03</td><td>An organization-B session tries to read or write organization-A data</td><td>Every attempt fails; no cross-tenant data is returned</td><td>All queries return empty results or 403/404; isolation maintained across all tested models</td><td>Pass</td></tr>
+  <tr><td>TC-04</td><td>A role is built that includes a protected capability</td><td>Request rejected (422 PROTECTED_CAPABILITY); no role ever grants protected access</td><td>Server returns 422 with PROTECTED_CAPABILITY error; capability not added to role</td><td>Pass</td></tr>
+  <tr><td>TC-05</td><td>A marketing campaign targets a segment containing transactional-only consenters</td><td>Those recipients are excluded at send time</td><td>Send-time filtering removes transactional-only consenters; only marketing-consented recipients receive messages</td><td>Pass</td></tr>
+  <tr><td>TC-06</td><td>Staff or Admin force-cancels a booking</td><td>Apology notice sent, 100% refund regardless of policy, slots returned, waitlist offered</td><td>Full refund initiated, slots incremented, waitlist promotion triggered, apology notification dispatched</td><td>Pass</td></tr>
+  <tr><td>TC-07</td><td>Customer cancels in a day-range not covered by the tenant's refund table</td><td>Refund resolves to 0% without an error</td><td>Refund calculation returns 0% gracefully; booking cancelled with no refund amount</td><td>Pass</td></tr>
+  <tr><td>TC-08</td><td>Razorpay webhook arrives with no tenant context</td><td>Organization derived from the stored order chain; booking confirmed in the correct tenant</td><td>Tenant correctly resolved via gateway_order_id → payment → booking → trek → organization chain</td><td>Pass</td></tr>
+</table>
+
+<h3>6.3 Comparison with Objectives</h3>
+<p>All project objectives defined in Section 1.3 have been achieved:</p>
+<ol>
+  <li><strong>Multi-Tenant Isolation &amp; Storefronts:</strong> Achieved via host-based tenant resolution and global TenantScopedMixin ORM loader criteria. Verified by mandatory CI isolation test suite.</li>
+  <li><strong>Governance &amp; Self-Service RBAC:</strong> Achieved via dynamic role capabilities, @protected_capability_required owner guards, and the isolated Platform Admin control plane. Verified by capability tests (TC-04).</li>
+  <li><strong>Concurrency-Safe Group Bookings &amp; Split Payments:</strong> Achieved via PostgreSQL SELECT … FOR UPDATE row locking, group bookings, automated waitlists, tiered refunds, sequential GST PDF invoices, and Razorpay Route split transfers. Verified by concurrency tests (TC-01, TC-02) and webhook tests (TC-08).</li>
+  <li><strong>Discovery, Consent Messaging, Support &amp; Backups:</strong> Achieved via structured itinerary PDFs, verified reviews, send-time consent filtering across WhatsApp/Email/SMS, multi-turn ticket threads, and encrypted tenant backups. Verified by consent tests (TC-05).</li>
+  <li><strong>End-to-End Testing and CI/CD:</strong> Achieved via six-level automated testing with Playwright E2E suites and GitHub Actions CI gates with mandatory isolation checks.</li>
+</ol>
+
+<h3>6.4 Limitations and Future Directions</h3>
+<p>Despite the comprehensive implementation, several limitations remain that inform the future development roadmap:</p>
+<ul>
+  <li><strong>Single-Instance Scaling Constraint:</strong> Before scaling horizontally to multiple web server instances, the in-process Flask-Limiter and APScheduler components must be backed by a shared Redis store. This is explicitly documented and designated as the primary scaling blocker.</li>
+  <li><strong>Platform Commission Structure:</strong> The Razorpay Route split-payment integration is functionally complete, but finalizing the platform's commission percentage/flat-fee structure remains a business decision prerequisite for commercial production go-live.</li>
+  <li><strong>Payment Aggregator Compliance:</strong> Obtaining formal compliance confirmation of the Razorpay Route split-payment flow from a qualified compliance advisor remains a go-live prerequisite.</li>
+  <li><strong>Manual Tenant Onboarding:</strong> Tenant onboarding is currently performed manually via the Platform Admin console. Self-serve tenant signup with domain verification is designated as a future feature.</li>
+  <li><strong>Geographic and Gateway Limitation:</strong> The current implementation is limited to Razorpay (India). Wider geographical reach and additional payment gateways are planned for future versions.</li>
+</ul>
+<div class="page-break"></div>
+
+<!-- ==================================================================== -->
+<!-- CHAPTER VII — CONCLUSION AND FUTURE SCOPE -->
+<!-- ==================================================================== -->
+<h2>CHAPTER – VII<br>CONCLUSION AND FUTURE SCOPE</h2>
+
+<h3>7.1 Summary of Findings</h3>
+<p>TMA Platform demonstrates that a production-grade multi-tenant SaaS platform can be built from scratch in two well-defined phases — a Flask and SQLite core application (P0–P6), followed by a PostgreSQL 15+ multi-tenant layer (P7–P14) — without compromising data isolation, booking concurrency, or financial clarity. By enforcing tenant filters globally at the ORM session level and centralizing slot mutations inside a row-locked, webhook-driven confirmation service, the platform eliminates both cross-tenant leakage and double bookings.</p>
+
+<p>The end-to-end Agile development methodology, with its milestone-driven Git workflow and mandatory Docker/CI merge gates, proved effective for maintaining architectural discipline and code quality across a 15-milestone build cycle executed by a single developer. The six-level automated testing strategy — from service-layer unit tests through Playwright E2E browser tests — provides comprehensive verification coverage that scales with the codebase.</p>
+
+<p>The literature review and comparative analysis (Table 2.1) confirm that no existing open-source or academic project integrates all five of the core capabilities delivered by TMA Platform: structural ORM-level tenant isolation, dynamic RBAC with protected owner capabilities, PostgreSQL row-locked group-booking concurrency control, regulatory-compliant split payment settlement, and consent-aware omnichannel communication with send-time re-filtering.</p>
+
+<h3>7.2 Achievement of Objectives</h3>
+<p>Both build phases have been delivered: the Phase 1 core application (milestones P0–P6) and all eight Phase 2 multi-tenant SaaS milestones (P7–P14). The platform is containerized via Docker Compose and guarded by automated unit, integration, concurrency, Playwright E2E, and cross-tenant isolation test suites. All eight test scenarios (TC-01 through TC-08) pass successfully, verifying the platform's correctness across concurrency, isolation, privilege enforcement, consent compliance, and payment webhook resolution.</p>
+
+<h3>7.3 Future Scope</h3>
+<p>The following enhancements are planned for future development iterations:</p>
+<ol>
+  <li><strong>Identity Verification:</strong> Add ID verification on bookings; the identity_verification_failed cancellation reason is already reserved in the schema so it plugs directly into the existing refund mechanism.</li>
+  <li><strong>Approval-Chain System:</strong> Generalize the single hardcoded manual-booking sign-off into a configurable second-approval step for any sensitive action.</li>
+  <li><strong>Pause Capability:</strong> Design a platform- or tenant-level operational pause capability for maintenance windows or regulatory holds.</li>
+  <li><strong>Self-Serve Onboarding:</strong> Allow new tenants to sign up and verify domains autonomously without Platform Admin involvement.</li>
+  <li><strong>Shared Redis Store:</strong> Introduce caching, distributed rate limiting, and job locking together via Redis so the application can safely scale beyond one running instance.</li>
+  <li><strong>Wider Geographical &amp; Gateway Reach:</strong> Expand beyond India and beyond Razorpay as the sole payment gateway, adding Stripe Connect for international operations.</li>
+  <li><strong>Mobile Application:</strong> Develop native mobile applications (Android/iOS) or a Progressive Web App (PWA) for the Trekker-facing portal to improve accessibility in low-connectivity mountain regions.</li>
+  <li><strong>AI-Powered Recommendations:</strong> Integrate machine learning models for personalized trek recommendations based on user booking history, fitness level, and seasonal availability patterns.</li>
+</ol>
+<div class="page-break"></div>
+
+<!-- ==================================================================== -->
+<!-- CHAPTER VIII — LEARNING OUTCOMES -->
+<!-- ==================================================================== -->
+<h2>CHAPTER – VIII<br>LEARNING OUTCOMES</h2>
+
+<h3>8.1 Skills Developed</h3>
+<p>Through the design, implementation, and deployment of TMA Platform, I developed practical full-stack and SaaS engineering skills across the following technologies and disciplines:</p>
+<ul>
+  <li><strong>Backend Development:</strong> Python 3.11, Flask application-factory blueprints, SQLAlchemy 2.x ORM with session-level loader criteria and event hooks.</li>
+  <li><strong>Database Engineering:</strong> PostgreSQL 15+ row-level locking (SELECT … FOR UPDATE), JSONB querying, Alembic versioned schema migrations, and SQLite-to-PostgreSQL migration strategy.</li>
+  <li><strong>FinTech Integration:</strong> Razorpay Route split settlements, webhook idempotency, asynchronous payment confirmation, and GST invoice generation with WeasyPrint/ReportLab.</li>
+  <li><strong>Frontend Development:</strong> Bootstrap 5 responsive UI, Chart.js data visualization, Jinja2 template inheritance with capability-driven rendering, and HTML5/JavaScript client-side validation.</li>
+  <li><strong>DevOps and CI/CD:</strong> Docker Compose multi-container orchestration, GitHub Actions CI pipelines, Playwright E2E browser test automation, and pytest-based test suite architecture.</li>
+  <li><strong>Security Engineering:</strong> CSRF protection (Flask-WTF), session hardening (HttpOnly, SameSite=Lax, Secure cookies), rate limiting (Flask-Limiter), opaque identifiers (UUID/Hashids), and audit trail design.</li>
+</ul>
+
+<h3>8.2 Knowledge Gained</h3>
+<p>I gained deep architectural understanding of the following engineering domains:</p>
+<ul>
+  <li>Structural tenant isolation in a shared-database multi-tenant SaaS application, and the trade-offs between ORM-level filtering, PostgreSQL Row-Level Security, and separate-database models.</li>
+  <li>Transactional concurrency control on both SQLite (Phase 1 — BEGIN IMMEDIATE) and PostgreSQL (Phase 2 — SELECT … FOR UPDATE), including the TOCTOU vulnerability in asynchronous payment confirmation flows.</li>
+  <li>Privilege-escalation prevention in dynamic RBAC systems through the two-tier architecture of regular capabilities and non-delegable protected owner capabilities.</li>
+  <li>Regulatory-compliant split-payment and consent-aware messaging architectures that separate transactional from marketing consent at both the data model and runtime enforcement levels.</li>
+</ul>
+
+<h3>8.3 Professional Development</h3>
+<p>Working with a milestone-driven Git workflow and mandatory Docker/CI merge gates taught me disciplined software delivery practices that are directly applicable to professional software engineering roles:</p>
+<ul>
+  <li>Writing comprehensive automated tests as a non-negotiable part of feature delivery, not an afterthought.</li>
+  <li>Designing framework-agnostic services that separate business logic from web framework concerns.</li>
+  <li>Maintaining architectural consistency across a 15-milestone build cycle through a Master Project Blueprint that specifies exact file ownership and inter-module dependencies.</li>
+  <li>Transparent requirement reconciliation through formal decision logging before implementation.</li>
+</ul>
+
+<h3>8.4 Personal Growth</h3>
+<p>Engineering solutions for concurrency race conditions, contextless payment webhooks, cross-tenant security boundaries, and consent-compliant communication systems strengthened my analytical rigor, debugging confidence, and systems-thinking mindset. The experience of building a production-deployed platform from scratch — from initial SQLite prototype to multi-tenant PostgreSQL SaaS — provided confidence in tackling complex, multi-domain engineering challenges independently.</p>
+
+<h3>8.5 Future Application</h3>
+<p>The multi-tenant SaaS, FinTech split-settlement, dynamic RBAC, concurrency control, and automated CI/CD verification patterns mastered in this project provide a strong foundation for:</p>
+<ul>
+  <li>Building scalable cloud-native enterprise SaaS applications in professional software engineering roles.</li>
+  <li>Designing and implementing payment infrastructure for marketplace and platform business models.</li>
+  <li>Contributing to open-source multi-tenant frameworks and tools.</li>
+  <li>Pursuing advanced research in distributed systems, database concurrency, and software architecture at the graduate level.</li>
+</ul>
+<div class="page-break"></div>
+
+<!-- ==================================================================== -->
+<!-- REFERENCES -->
+<!-- ==================================================================== -->
+<h2>REFERENCES</h2>
+
+<ol>
+  <li>AWS (2024). <em>SaaS Lens — AWS Well-Architected Framework: Multi-Tenant Architecture Best Practices</em>. Amazon Web Services. Available at: https://docs.aws.amazon.com/wellarchitected/latest/saas-lens/</li>
+
+  <li>Bernstein, P.A., Hadzilacos, V. and Goodman, N. (1987). <em>Concurrency Control and Recovery in Database Systems</em>. Addison-Wesley Publishing Company.</li>
+
+  <li>Bezemer, C.P. and Zaidman, A. (2010). "Multi-Tenant SaaS Applications: Maintenance Dream or Nightmare?" <em>Proceedings of the Joint ERCIM Workshop on Software Evolution (EVOL) and International Workshop on Principles of Software Evolution (IWPSE)</em>, pp. 88–92. ACM.</li>
+
+  <li>Dennis, J.B. and Van Horn, E.C. (1966). "Programming Semantics for Multiprogrammed Computations." <em>Communications of the ACM</em>, 9(3), pp. 143–155.</li>
+
+  <li>Ferraiolo, D.F., Sandhu, R., Gavrila, S. and Kuhn, D.R. (2001). "Proposed NIST Standard for Role-Based Access Control." <em>ACM Transactions on Information and System Security (TISSEC)</em>, 4(3), pp. 224–274.</li>
+
+  <li>Kleppmann, M. (2017). <em>Designing Data-Intensive Applications: The Big Ideas Behind Reliable, Scalable, and Maintainable Systems</em>. O'Reilly Media.</li>
+
+  <li>Krebs, R., Momm, C. and Kounev, S. (2024). "Architectural Concerns in Multi-Tenant SaaS Applications — An Updated Survey." <em>Indian Journal of Computer Science and Technology (INDJCST)</em>, Vol. 12, No. 4.</li>
+
+  <li>PostgreSQL Global Development Group (2024). <em>PostgreSQL 15 Documentation: Explicit Locking — Row-Level Locks</em>. Available at: https://www.postgresql.org/docs/15/explicit-locking.html</li>
+
+  <li>Razorpay (2024). <em>Razorpay Route API Documentation: Split Payments and Transfers</em>. Available at: https://razorpay.com/docs/payments/route/</li>
+
+  <li>Reserve Bank of India (2020). <em>Guidelines for Regulation of Payment Aggregators and Payment Gateways</em>. RBI/2019-20/174.</li>
+
+  <li>Sandhu, R.S., Coyne, E.J., Feinstein, H.L. and Youman, C.E. (1996). "Role-Based Access Control Models." <em>IEEE Computer</em>, 29(2), pp. 38–47.</li>
+
+  <li>Sharma, A. and Gupta, R. (2024). "Designing a Multi-Tenant E-Commerce Platform with PostgreSQL Row-Level Security." <em>International Journal of Scientific Development and Research (IJSDR)</em>, Vol. 9, No. 2, pp. 112–119.</li>
+
+  <li>Pallets Projects (2024). <em>Flask Documentation</em>. Available at: https://flask.palletsprojects.com/</li>
+
+  <li>SQLAlchemy Authors (2024). <em>SQLAlchemy 2.x Documentation: ORM Events and Loader Criteria</em>. Available at: https://docs.sqlalchemy.org/en/20/</li>
+
+  <li>Playwright Authors (2024). <em>Playwright Documentation: End-to-End Testing for Modern Web Apps</em>. Available at: https://playwright.dev/python/</li>
+
+  <li>Adventure Tour Operators Association of India (2024). <em>ATOAI Annual Report on Adventure Tourism Trends</em>. New Delhi: ATOAI.</li>
+</ol>
+
+<br><br>
+<p style="text-align:center; font-weight:bold; font-size:14pt;">— END OF REPORT —</p>
+
+</body>
+</html>

@@ -55,6 +55,7 @@ def app():
         "WTF_CSRF_ENABLED": False,
         "SERVER_NAME": "localhost",
         "SESSION_COOKIE_DOMAIN": False,
+        "RATELIMIT_STORAGE_URI": "memory://",
     }
 
     application = create_app(test_config)

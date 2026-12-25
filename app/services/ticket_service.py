@@ -48,7 +48,7 @@ def create_ticket(
         if booking_id is None:
             raise MissingBookingReferenceError("A problem ticket requires a valid booking reference.")
 
-        booking = Booking.query.get(booking_id)
+        booking = db.session.get(Booking, booking_id)
         if booking is None or booking.user_id != user_id:
             raise BookingOwnershipError("The supplied booking does not exist or does not belong to you.")
 

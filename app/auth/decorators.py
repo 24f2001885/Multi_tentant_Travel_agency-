@@ -4,6 +4,7 @@ from functools import wraps
 from flask import abort, g, jsonify, redirect, render_template, request, session, url_for
 from flask_login import current_user
 
+from app.extensions import db
 from app.services.rbac_service import CAPABILITY_CATALOG, PROTECTED_CAPABILITY_KEYS
 
 ALL_KNOWN_CAPABILITIES = {item[0] for item in CAPABILITY_CATALOG}
@@ -47,7 +48,7 @@ def staff_owns_trek(view):
         from app.models import Trek  # local import avoids circular import
 
         trek_id = kwargs.get("trek_id", kwargs.get("id"))
-        trek = Trek.query.get_or_404(trek_id)
+        trek = db.get_or_404(Trek, trek_id)
 
         profile = getattr(current_user, "staff_profile", None)
         if profile is None or trek.assigned_staff_id != profile.id:
@@ -67,7 +68,7 @@ def ticket_access_required(view):
         from app.models import Ticket  # local import avoids circular import
 
         ticket_id = kwargs.get("id", kwargs.get("ticket_id"))
-        ticket = Ticket.query.get_or_404(ticket_id)
+        ticket = db.get_or_404(Ticket, ticket_id)
 
         has_access = False
 

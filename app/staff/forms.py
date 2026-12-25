@@ -17,6 +17,7 @@ class TrekSlotStatusForm(FlaskForm):
 
 
 from wtforms import StringField, SelectField, FloatField, DateField, TextAreaField, SubmitField
+from wtforms.fields import SelectChoice
 from wtforms.validators import Length, Optional, ValidationError
 
 
@@ -27,7 +28,7 @@ class StaffTrekCreateForm(FlaskForm):
     location = StringField("Location", validators=[DataRequired(), Length(max=150)])
     difficulty = SelectField(
         "Difficulty",
-        choices=[('easy', 'Easy'), ('moderate', 'Moderate'), ('hard', 'Hard')],
+        choices=[SelectChoice('easy', 'Easy'), SelectChoice('moderate', 'Moderate'), SelectChoice('hard', 'Hard')],
         validators=[DataRequired()],
     )
     duration_days = IntegerField("Duration (Days)", validators=[DataRequired(), NumberRange(min=1)])
@@ -36,9 +37,9 @@ class StaffTrekCreateForm(FlaskForm):
     itinerary_layout = SelectField(
         "Itinerary Display Style",
         choices=[
-            ("accordion", "Interactive Accordion (Compact Collapsible)"),
-            ("timeline", "Mountain Trail Timeline (Step-by-Step Path)"),
-            ("magazine", "Expedition Magazine / PDF Brochure (Rich Multi-Column)"),
+            SelectChoice("accordion", "Interactive Accordion (Compact Collapsible)"),
+            SelectChoice("timeline", "Mountain Trail Timeline (Step-by-Step Path)"),
+            SelectChoice("magazine", "Expedition Magazine / PDF Brochure (Rich Multi-Column)"),
         ],
         default="accordion",
         validators=[Optional()],

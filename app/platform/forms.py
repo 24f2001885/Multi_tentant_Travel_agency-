@@ -4,6 +4,7 @@ WTForms for the Platform Admin console.
 
 from flask_wtf import FlaskForm
 from wtforms import PasswordField, SelectField, StringField, SubmitField
+from wtforms.fields import SelectChoice
 from wtforms.validators import DataRequired, Email, EqualTo, Length, Regexp
 
 
@@ -66,9 +67,9 @@ class OnboardOrganizationForm(FlaskForm):
     subscription_tier = SelectField(
         "Subscription Tier",
         choices=[
-            ("enterprise", "Enterprise Plan (Full Access)"),
-            ("growth", "Growth Plan (Coupons, Itineraries, Manual Bookings)"),
-            ("starter", "Starter Plan (Core Essentials)"),
+            SelectChoice("enterprise", "Enterprise Plan (Full Access)"),
+            SelectChoice("growth", "Growth Plan (Coupons, Itineraries, Manual Bookings)"),
+            SelectChoice("starter", "Starter Plan (Core Essentials)"),
         ],
         default="enterprise",
     )

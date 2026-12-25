@@ -1,11 +1,9 @@
 {% extends "shared/base.html" %}
 {% block title %}Branding & PDF Settings — {{ current_org.name if current_org else 'Admin' }}{% endblock %}
+{% block shell %}{% include "shared/sidebar_admin.html" %}{% endblock %}
 
 {% block content %}
-<div class="container-fluid">
-  <div class="row">
-    {% include "shared/sidebar_admin.html" %}
-    <main class="col-md-9 ms-sm-auto col-lg-10 px-md-4 py-4">
+<div class="container-fluid py-3">
       <h2 class="mb-1">Tenant Branding, Logos &amp; PDF Polish</h2>
       <p class="text-muted mb-4">Upload sanitized SVG or EXIF-stripped raster assets and assign them per use-case (Navbar, Emails, Invoices, Itinerary PDFs + Watermarks).</p>
 
@@ -115,7 +113,5 @@
           </ul>
         </div>
       </div>
-    </main>
-  </div>
 </div>
 {% endblock %}

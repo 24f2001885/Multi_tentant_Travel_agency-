@@ -57,7 +57,7 @@ def initiate_booking(
     Supports group bookings (slot_count = len(participants)) and coupons.
     Slots are NOT decremented at initiation (TDR §3.4) — only confirmed at payment.
     """
-    user = User.query.get(user_id)
+    user = db.session.get(User, user_id)
     if not user:
         raise ValueError(f"User {user_id} not found.")
 
@@ -89,6 +89,7 @@ def initiate_booking(
         raise InvalidParticipantsError("A booking must contain at least one participant.")
 
     # 2. Row-level lock on departure (or trek + default departure)
+    from sqlalchemy.orm import lazyload
     from app.models.trek_departure import TrekDeparture
     from app.services import departure_service
 
@@ -99,15 +100,23 @@ def initiate_booking(
 
     departure = None
     if departure_id is not None:
-        departure = TrekDeparture.query.with_for_update().filter_by(
-            id=departure_id, trek_id=trek_id
-        ).first()
+        departure = (
+            TrekDeparture.query.options(lazyload(TrekDeparture.trek))
+            .with_for_update()
+            .filter_by(id=departure_id, trek_id=trek_id)
+            .first()
+        )
         if departure is None or departure.status != "open":
             db.session.rollback()
             raise TrekUnavailableError(f"Departure {departure_id} is not open for bookings.")
     else:
         departure = departure_service.ensure_default_departure(trek)
-        departure = TrekDeparture.query.with_for_update().filter_by(id=departure.id).first()
+        departure = (
+            TrekDeparture.query.options(lazyload(TrekDeparture.trek))
+            .with_for_update()
+            .filter_by(id=departure.id)
+            .first()
+        )
 
     # Check effective slots (excluding other users' active waitlist holds)
     effective_slots = waitlist_service.effective_available(trek, for_user_id=user_id, departure=departure)

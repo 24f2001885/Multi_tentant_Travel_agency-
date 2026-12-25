@@ -56,7 +56,7 @@ def test_verified_custom_domain_resolves_tenant(app, org_a):
 def test_suspended_organization_returns_403(app, org_a):
     """Requests to an organization with status='suspended' return 403 Forbidden."""
     with app.app_context(), tenant_bypass():
-        org = Organization.query.get(org_a.id)
+        org = db.session.get(Organization, org_a.id)
         org.status = "suspended"
         db.session.commit()
 

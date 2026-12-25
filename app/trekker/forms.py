@@ -1,6 +1,7 @@
 from flask_wtf import FlaskForm
 from flask_wtf.file import FileAllowed, FileField, FileRequired
 from wtforms import BooleanField, FieldList, FormField, IntegerField, PasswordField, RadioField, StringField, SubmitField, TextAreaField
+from wtforms.fields import SelectChoice
 from wtforms.validators import DataRequired, EqualTo, Length, NumberRange, Optional
 
 
@@ -64,7 +65,13 @@ class ProfilePictureForm(FlaskForm):
 class ReviewForm(FlaskForm):
     rating = RadioField(
         "Rating",
-        choices=[('1', '1 Star'), ('2', '2 Stars'), ('3', '3 Stars'), ('4', '4 Stars'), ('5', '5 Stars')],
+        choices=[
+            SelectChoice('1', '1 Star'),
+            SelectChoice('2', '2 Stars'),
+            SelectChoice('3', '3 Stars'),
+            SelectChoice('4', '4 Stars'),
+            SelectChoice('5', '5 Stars'),
+        ],
         validators=[DataRequired(message="Please select a rating from 1 to 5.")],
     )
     comment = TextAreaField("Your Review", validators=[Optional(), Length(max=2000)])

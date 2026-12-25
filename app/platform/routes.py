@@ -81,7 +81,7 @@ def forced_password_change() -> Any:
     form = PlatformForcedPasswordChangeForm()
     if form.validate_on_submit():
         with tenant_bypass():
-            target = PlatformAdmin.query.get(admin.id)
+            target = db.session.get(PlatformAdmin, admin.id)
             target.set_password(form.new_password.data)
             target.must_reset_password = False
             db.session.commit()
@@ -188,7 +188,7 @@ def organization_detail(id: uuid.UUID) -> Any:
     """Detailed view of an organization, domains, and controls."""
     admin = current_platform_admin()
     with tenant_bypass():
-        org = Organization.query.get(id)
+        org = db.session.get(Organization, id)
         if not org:
             abort(404)
         domains = Domain.query.filter_by(organization_id=org.id).order_by(Domain.is_primary.desc()).all()
@@ -217,7 +217,7 @@ def organization_update_subscription(id: uuid.UUID) -> Any:
     """Updates SaaS subscription tier and enabled features for a tenant."""
     admin = current_platform_admin()
     with tenant_bypass():
-        org = Organization.query.get(id)
+        org = db.session.get(Organization, id)
         if not org:
             abort(404)
 
@@ -240,7 +240,7 @@ def organization_update_subscription(id: uuid.UUID) -> Any:
 def organization_update_payout(id: uuid.UUID) -> Any:
     """Updates Razorpay Route linked account, GST, and UI theme details."""
     with tenant_bypass():
-        org = Organization.query.get(id)
+        org = db.session.get(Organization, id)
         if not org:
             abort(404)
 
@@ -263,7 +263,7 @@ def organization_suspend(id: uuid.UUID) -> Any:
     """Suspends an organization."""
     admin = current_platform_admin()
     with tenant_bypass():
-        org = Organization.query.get(id)
+        org = db.session.get(Organization, id)
         if not org:
             abort(404)
     tenancy_service.suspend_organization(org, admin)
@@ -277,7 +277,7 @@ def organization_reactivate(id: uuid.UUID) -> Any:
     """Reactivates a suspended organization."""
     admin = current_platform_admin()
     with tenant_bypass():
-        org = Organization.query.get(id)
+        org = db.session.get(Organization, id)
         if not org:
             abort(404)
     tenancy_service.reactivate_organization(org, admin)
@@ -290,7 +290,7 @@ def organization_reactivate(id: uuid.UUID) -> Any:
 def organization_add_domain(id: uuid.UUID) -> Any:
     """Adds a custom domain to an organization."""
     with tenant_bypass():
-        org = Organization.query.get(id)
+        org = db.session.get(Organization, id)
         if not org:
             abort(404)
 
@@ -315,7 +315,7 @@ def domain_verify(id: uuid.UUID) -> Any:
     """Marks a custom domain as verified."""
     admin = current_platform_admin()
     with tenant_bypass():
-        domain = Domain.query.get(id)
+        domain = db.session.get(Domain, id)
         if not domain:
             abort(404)
     tenancy_service.mark_domain_verified(domain, admin)
@@ -329,7 +329,7 @@ def organization_audit_logs(id: uuid.UUID) -> Any:
     """Cross-tenant audit log viewer with recorded meta-audit access."""
     admin = current_platform_admin()
     with tenant_bypass():
-        org = Organization.query.get(id)
+        org = db.session.get(Organization, id)
         if not org:
             abort(404)
 
@@ -362,7 +362,7 @@ def profile() -> Any:
         action = request.form.get("form_action")
         if action == "profile" and profile_form.validate_on_submit():
             with tenant_bypass():
-                target = PlatformAdmin.query.get(admin.id)
+                target = db.session.get(PlatformAdmin, admin.id)
                 target.name = profile_form.name.data.strip()
                 db.session.commit()
             flash("Profile updated successfully.", "success")
@@ -370,7 +370,7 @@ def profile() -> Any:
 
         elif action == "password" and password_form.validate_on_submit():
             with tenant_bypass():
-                target = PlatformAdmin.query.get(admin.id)
+                target = db.session.get(PlatformAdmin, admin.id)
                 if not target.check_password(password_form.current_password.data):
                     flash("Incorrect current password.", "danger")
                 else:
@@ -457,7 +457,7 @@ def download_backup(id: uuid.UUID) -> Any:
     from flask import send_file
     from app.models.tenant_backup import TenantBackup
     with tenant_bypass():
-        backup = TenantBackup.query.get_or_404(id)
+        backup = db.get_or_404(TenantBackup, id)
 
     if not os.path.exists(backup.storage_location):
         abort(404)
@@ -498,7 +498,7 @@ def sender_identity_verify(id: uuid.UUID) -> Any:
     from app.services import sender_identity_service
     admin = current_platform_admin()
     with tenant_bypass():
-        ident = TenantSenderIdentity.query.get_or_404(id)
+        ident = db.get_or_404(TenantSenderIdentity, id)
         notes = request.form.get("notes", "").strip() or None
         sender_identity_service.platform_verify_identity(ident, admin, notes=notes)
         db.session.commit()
@@ -513,7 +513,7 @@ def sender_identity_revoke(id: uuid.UUID) -> Any:
     from app.services import sender_identity_service
     admin = current_platform_admin()
     with tenant_bypass():
-        ident = TenantSenderIdentity.query.get_or_404(id)
+        ident = db.get_or_404(TenantSenderIdentity, id)
         reason = request.form.get("reason", "").strip() or None
         sender_identity_service.platform_revoke_identity(ident, admin, reason=reason)
         db.session.commit()
@@ -528,7 +528,7 @@ def sender_identity_edit(id: uuid.UUID) -> Any:
     from app.services import sender_identity_service
     admin = current_platform_admin()
     with tenant_bypass():
-        ident = TenantSenderIdentity.query.get_or_404(id)
+        ident = db.get_or_404(TenantSenderIdentity, id)
         try:
             sender_identity_service.platform_edit_identity(
                 ident,
@@ -558,8 +558,8 @@ def sender_identity_reassign(id: uuid.UUID) -> Any:
         return redirect(url_for("platform.sender_identities"))
 
     with tenant_bypass():
-        ident = TenantSenderIdentity.query.get_or_404(id)
-        target_org = Organization.query.get_or_404(target_org_id)
+        ident = db.get_or_404(TenantSenderIdentity, id)
+        target_org = db.get_or_404(Organization, target_org_id)
         sender_identity_service.platform_reassign_identity(ident, admin, target_org.id)
         db.session.commit()
     flash(f"Sender identity reassigned to '{target_org.name}'.", "success")
@@ -710,7 +710,7 @@ def platform_billing_account_update(org_id: uuid.UUID) -> Any:
 
     admin = current_platform_admin()
     with tenant_bypass():
-        org = Organization.query.get_or_404(org_id)
+        org = db.get_or_404(Organization, org_id)
         acct = billing_service.get_or_create_billing_account(org.id)
         mode = request.form.get("billing_mode", "postpaid").strip()
         if mode in ("plan", "prepaid", "postpaid"):
@@ -757,7 +757,7 @@ def platform_custom_template_quote(req_id: uuid.UUID) -> Any:
     from app.services import itinerary_template_service
 
     with tenant_bypass():
-        req = CustomTemplateRequest.query.get_or_404(req_id)
+        req = db.get_or_404(CustomTemplateRequest, req_id)
         try:
             itinerary_template_service.quote_custom_request(req, Decimal(request.form.get("quoted_price", "0")))
             db.session.commit()
@@ -775,7 +775,7 @@ def platform_custom_template_deliver(req_id: uuid.UUID) -> Any:
     from app.services import itinerary_template_service
 
     with tenant_bypass():
-        req = CustomTemplateRequest.query.get_or_404(req_id)
+        req = db.get_or_404(CustomTemplateRequest, req_id)
         days_payload = [
             {
                 "day_number": d,

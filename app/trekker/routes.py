@@ -49,7 +49,7 @@ def dashboard():
 @login_required
 @role_required("trekker")
 def trek_detail(trek_id):
-    trek = Trek.query.get_or_404(trek_id)
+    trek = db.get_or_404(Trek, trek_id)
     can_book = trek.status == "open" and trek.available_slots > 0
     from app.services import itinerary_service, review_service
     itinerary = itinerary_service.get_itinerary(trek)
@@ -76,7 +76,7 @@ def trek_detail(trek_id):
 @login_required
 @role_required("trekker")
 def booking_review(trek_id):
-    trek = Trek.query.get_or_404(trek_id)
+    trek = db.get_or_404(Trek, trek_id)
     form = BookingForm()
     return render_template("trekker/booking_review.html", trek=trek, form=form)
 
@@ -86,7 +86,7 @@ def booking_review(trek_id):
 @role_required("trekker")
 @csrf.exempt
 def validate_coupon_ajax(trek_id):
-    trek = Trek.query.get_or_404(trek_id)
+    trek = db.get_or_404(Trek, trek_id)
     data = request.get_json(silent=True) or request.form
     code = (data.get("coupon_code") or "").strip()
     try:
@@ -120,7 +120,7 @@ def validate_coupon_ajax(trek_id):
 @login_required
 @role_required("trekker")
 def book(trek_id):
-    trek = Trek.query.get_or_404(trek_id)
+    trek = db.get_or_404(Trek, trek_id)
     coupon_code = request.form.get("coupon_code", "").strip()
 
     names = request.form.getlist("participant_name")
@@ -173,7 +173,7 @@ def book(trek_id):
 @login_required
 @role_required("trekker")
 def join_waitlist(trek_id):
-    trek = Trek.query.get_or_404(trek_id)
+    trek = db.get_or_404(Trek, trek_id)
     slots = request.form.get("requested_slot_count", 1, type=int)
 
     from app.services import waitlist_service
@@ -193,7 +193,7 @@ def join_waitlist(trek_id):
 def leave_waitlist(entry_id):
     from app.models.waitlist_entry import WaitlistEntry
     from app.services import waitlist_service
-    entry = WaitlistEntry.query.get_or_404(entry_id)
+    entry = db.get_or_404(WaitlistEntry, entry_id)
     if entry.user_id != current_user.id:
         abort(403)
 
@@ -218,7 +218,7 @@ def bookings_list():
 @login_required
 @role_required("trekker")
 def booking_detail(booking_id):
-    booking = Booking.query.get_or_404(booking_id)
+    booking = db.get_or_404(Booking, booking_id)
     if booking.user_id != current_user.id:
         abort(403)
 
@@ -245,7 +245,7 @@ def booking_detail(booking_id):
 @login_required
 @role_required("trekker")
 def review_new(booking_id):
-    booking = Booking.query.get_or_404(booking_id)
+    booking = db.get_or_404(Booking, booking_id)
     if booking.user_id != current_user.id:
         abort(403)
 
@@ -280,7 +280,7 @@ def review_new(booking_id):
 @login_required
 @role_required("trekker")
 def cancel_booking(booking_id):
-    booking = Booking.query.get_or_404(booking_id)
+    booking = db.get_or_404(Booking, booking_id)
     if booking.user_id != current_user.id:
         abort(403)
 
@@ -298,7 +298,7 @@ def cancel_booking(booking_id):
 @login_required
 @role_required("trekker")
 def download_invoice(booking_id):
-    booking = Booking.query.get_or_404(booking_id)
+    booking = db.get_or_404(Booking, booking_id)
     if booking.user_id != current_user.id:
         abort(403)
 
@@ -550,7 +550,7 @@ def delete_profile_picture():
 @login_required
 @role_required("trekker")
 def payment(booking_id):
-    booking = Booking.query.get_or_404(booking_id)
+    booking = db.get_or_404(Booking, booking_id)
     if booking.user_id != current_user.id or booking.status != "pending":
         abort(403)
 
@@ -571,7 +571,7 @@ def payment(booking_id):
 @login_required
 @role_required("trekker")
 def payment_result(booking_id):
-    booking = Booking.query.get_or_404(booking_id)
+    booking = db.get_or_404(Booking, booking_id)
     if booking.user_id != current_user.id:
         abort(403)
 

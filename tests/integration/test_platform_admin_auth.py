@@ -179,6 +179,6 @@ def test_update_organization_payout_settings(client_platform, platform_admin, or
     assert b"acc_TestRazorpay123" in resp.data
 
     with tenant_bypass():
-        reloaded_org = Organization.query.get(org_a.id)
+        reloaded_org = db.session.get(Organization, org_a.id)
         assert reloaded_org.razorpay_route_account_id == "acc_TestRazorpay123"
         assert reloaded_org.gst_number == "07AAAAA0000A1Z5"

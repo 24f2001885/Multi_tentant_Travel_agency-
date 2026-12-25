@@ -51,13 +51,13 @@ def test_trek_completion_triggers_review_invitations(app, org_a, make_user):
         booking_id = booking.id
 
     with app.app_context(), tenant_context(org_a.id):
-        t = Trek.query.get(trek_id)
+        t = db.session.get(Trek, trek_id)
         with patch("app.services.notification_service.send_review_request_email") as mock_email:
             trek_service.complete_trek_bookings(t)
             db.session.commit()
 
             # Booking status transitioned to completed
-            b = Booking.query.get(booking_id)
+            b = db.session.get(Booking, booking_id)
             assert b.status == "completed"
             assert mock_email.called
 

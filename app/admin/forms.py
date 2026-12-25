@@ -5,6 +5,7 @@ from wtforms import (
     StringField, IntegerField, FloatField, SelectField, SelectMultipleField,
     SubmitField, DateField, TextAreaField, HiddenField
 )
+from wtforms.fields import SelectChoice
 from wtforms.validators import DataRequired, Optional, NumberRange, Length
 
 
@@ -13,9 +14,9 @@ class TrekForm(FlaskForm):
     location = StringField("Location", validators=[DataRequired(), Length(max=100)])
     
     difficulty = SelectField("Difficulty", choices=[
-        ('easy', 'Easy'), 
-        ('moderate', 'Moderate'), 
-        ('hard', 'Hard')
+        SelectChoice('easy', 'Easy'), 
+        SelectChoice('moderate', 'Moderate'), 
+        SelectChoice('hard', 'Hard')
     ], validators=[DataRequired()])
     
     duration_days = IntegerField("Duration (Days)", validators=[DataRequired(), NumberRange(min=1)])
@@ -27,11 +28,11 @@ class TrekForm(FlaskForm):
     end_date = DateField("End Date", format='%Y-%m-%d', validators=[Optional()])
     
     status = SelectField("Status", choices=[
-        ('pending', 'Pending'), 
-        ('approved', 'Approved'), 
-        ('open', 'Open'), 
-        ('closed', 'Closed'), 
-        ('completed', 'Completed')
+        SelectChoice('pending', 'Pending'), 
+        SelectChoice('approved', 'Approved'), 
+        SelectChoice('open', 'Open'), 
+        SelectChoice('closed', 'Closed'), 
+        SelectChoice('completed', 'Completed')
     ], validators=[DataRequired()])
     
     assigned_staff_id = SelectField("Assigned Staff", coerce=int, validators=[Optional()])
@@ -42,9 +43,9 @@ class TrekForm(FlaskForm):
     itinerary_layout = SelectField(
         "Itinerary Display Style",
         choices=[
-            ("accordion", "Interactive Accordion (Compact Collapsible)"),
-            ("timeline", "Mountain Trail Timeline (Step-by-Step Path)"),
-            ("magazine", "Expedition Magazine / PDF Brochure (Rich Multi-Column)"),
+            SelectChoice("accordion", "Interactive Accordion (Compact Collapsible)"),
+            SelectChoice("timeline", "Mountain Trail Timeline (Step-by-Step Path)"),
+            SelectChoice("magazine", "Expedition Magazine / PDF Brochure (Rich Multi-Column)"),
         ],
         default="accordion",
         validators=[DataRequired()],
@@ -66,16 +67,16 @@ class UserSearchForm(FlaskForm):
     search = StringField("Search Users", validators=[Optional()])
     
     role = SelectField("Role", choices=[
-        ('', 'Any Role'), 
-        ('admin', 'Admin'), 
-        ('staff', 'Staff'), 
-        ('trekker', 'Trekker')
+        SelectChoice('', 'Any Role'), 
+        SelectChoice('admin', 'Admin'), 
+        SelectChoice('staff', 'Staff'), 
+        SelectChoice('trekker', 'Trekker')
     ], validators=[Optional()])
     
     is_active = SelectField("Status", choices=[
-        ('', 'Any Status'), 
-        ('true', 'Active'), 
-        ('false', 'Inactive')
+        SelectChoice('', 'Any Status'), 
+        SelectChoice('true', 'Active'), 
+        SelectChoice('false', 'Inactive')
     ], validators=[Optional()])
     
     submit = SubmitField("Search")
@@ -91,11 +92,11 @@ class ItineraryElementForm(FlaskForm):
     element_type = SelectField(
         "Element Type",
         choices=[
-            ('activity', 'Activity'),
-            ('meal', 'Meal'),
-            ('transport', 'Transport'),
-            ('accommodation', 'Accommodation'),
-            ('note', 'Note'),
+            SelectChoice('activity', 'Activity'),
+            SelectChoice('meal', 'Meal'),
+            SelectChoice('transport', 'Transport'),
+            SelectChoice('accommodation', 'Accommodation'),
+            SelectChoice('note', 'Note'),
         ],
         validators=[DataRequired()],
     )
@@ -125,12 +126,12 @@ class MediaCaptionForm(FlaskForm):
 class CampaignForm(FlaskForm):
     channel = SelectField(
         "Channel",
-        choices=[("email", "Email"), ("whatsapp", "WhatsApp"), ("sms", "SMS")],
+        choices=[SelectChoice("email", "Email"), SelectChoice("whatsapp", "WhatsApp"), SelectChoice("sms", "SMS")],
         validators=[Optional()],
     )
     channels = SelectMultipleField(
         "Channels",
-        choices=[("email", "Email"), ("whatsapp", "WhatsApp"), ("sms", "SMS")],
+        choices=[SelectChoice("email", "Email"), SelectChoice("whatsapp", "WhatsApp"), SelectChoice("sms", "SMS")],
         validators=[Optional()],
     )
     subject = StringField("Subject", validators=[Optional(), Length(max=200)])
@@ -148,16 +149,16 @@ class CampaignForm(FlaskForm):
     # Audience filter builder fields
     roles = SelectField(
         "Target Role",
-        choices=[("", "All roles"), ("trekker", "Trekkers only"), ("staff", "Staff only")],
+        choices=[SelectChoice("", "All roles"), SelectChoice("trekker", "Trekkers only"), SelectChoice("staff", "Staff only")],
         validators=[Optional()],
     )
     booking_statuses = SelectField(
         "Booking Status",
         choices=[
-            ("", "Any booking status"),
-            ("booked", "Booked"),
-            ("completed", "Completed"),
-            ("cancelled", "Cancelled"),
+            SelectChoice("", "Any booking status"),
+            SelectChoice("booked", "Booked"),
+            SelectChoice("completed", "Completed"),
+            SelectChoice("cancelled", "Cancelled"),
         ],
         validators=[Optional()],
     )
@@ -165,12 +166,12 @@ class CampaignForm(FlaskForm):
     signup_to = DateField("Signed Up Before", format="%Y-%m-%d", validators=[Optional()])
     is_active = SelectField(
         "Account Status",
-        choices=[("", "Any"), ("true", "Active users only"), ("false", "Inactive users")],
+        choices=[SelectChoice("", "Any"), SelectChoice("true", "Active users only"), SelectChoice("false", "Inactive users")],
         validators=[Optional()],
     )
     has_any_booking = SelectField(
         "Booking History",
-        choices=[("", "Any"), ("true", "Has at least one booking"), ("false", "No bookings")],
+        choices=[SelectChoice("", "Any"), SelectChoice("true", "Has at least one booking"), SelectChoice("false", "No bookings")],
         validators=[Optional()],
     )
     submit = SubmitField("Save Campaign")
@@ -196,7 +197,18 @@ class TestSendForm(FlaskForm):
 class StaffCreateForm(FlaskForm):
     name = StringField("Full Name", validators=[DataRequired(), Length(max=120)])
     email = StringField("Email Address", validators=[DataRequired(), Length(max=255)])
-    mobile_country_code = SelectField("Country Code", choices=[("+91", "+91 (India)"), ("+1", "+1 (USA/Canada)"), ("+44", "+44 (UK)"), ("+61", "+61 (Australia)"), ("+977", "+977 (Nepal)")], default="+91", validators=[DataRequired()])
+    mobile_country_code = SelectField(
+        "Country Code",
+        choices=[
+            SelectChoice("+91", "+91 (India)"),
+            SelectChoice("+1", "+1 (USA/Canada)"),
+            SelectChoice("+44", "+44 (UK)"),
+            SelectChoice("+61", "+61 (Australia)"),
+            SelectChoice("+977", "+977 (Nepal)"),
+        ],
+        default="+91",
+        validators=[DataRequired()],
+    )
     mobile_number = StringField("Mobile Number", validators=[DataRequired(), Length(min=4, max=20)])
     role_id = SelectField("Assigned Role", validators=[DataRequired()])
     contact_details = TextAreaField("Qualifications / Notes", validators=[Optional()])

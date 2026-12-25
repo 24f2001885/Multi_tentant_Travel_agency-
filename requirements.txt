@@ -37,3 +37,4 @@ flask-marshmallow>=1.2,<2.0
 marshmallow-sqlalchemy>=1.0,<2.0
 cryptography>=42.0,<45.0
 dnspython>=2.6,<3.0
+defusedxml>=0.7,<1.0
