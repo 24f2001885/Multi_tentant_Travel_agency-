@@ -8,6 +8,10 @@ on:
       - phase/production-deployment
   workflow_dispatch:
 
+concurrency:
+  group: ec2-production-deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
     name: Deploy to Production
