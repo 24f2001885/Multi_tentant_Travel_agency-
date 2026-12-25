@@ -6,11 +6,14 @@ from datetime import datetime, timezone
 from decimal import Decimal
 import uuid
 
+import sqlalchemy as sa
+
 from app.extensions import db
 from app.tenancy.scoping import TenantScopedMixin
 
 
 TEMPLATE_CATEGORIES = ("high_altitude", "weekend", "beginner", "expedition", "custom")
+ITINERARY_VIEW_STYLES = ("accordion", "timeline", "magazine", "pdf_brochure", "custom_pdf")
 
 
 class ItineraryTemplate(db.Model):
@@ -30,10 +33,13 @@ class ItineraryTemplate(db.Model):
     difficulty = db.Column(db.String(32), nullable=False, default="moderate")
     duration_days = db.Column(db.Integer, nullable=False, default=1)
     summary = db.Column(db.Text, nullable=True)
+    layout_style = db.Column(db.String(64), nullable=False, default="accordion", server_default="accordion")
+    style_notes = db.Column(db.Text, nullable=True)
     days_payload = db.Column(db.JSON, nullable=False, default=list)
     is_premium = db.Column(db.Boolean, nullable=False, default=False)
     price = db.Column(db.Numeric(10, 2), nullable=False, default=Decimal("0.00"))
     is_published = db.Column(db.Boolean, nullable=False, default=True)
+    is_archived = db.Column(db.Boolean, nullable=False, default=False, server_default=sa.false())
     created_at = db.Column(
         db.DateTime(timezone=True),
         nullable=False,
@@ -96,6 +102,9 @@ class CustomTemplateRequest(TenantScopedMixin, db.Model):
     title = db.Column(db.String(180), nullable=False)
     brief = db.Column(db.Text, nullable=False)
     duration_days = db.Column(db.Integer, nullable=False, default=3)
+    preferred_layout = db.Column(db.String(64), nullable=False, default="custom_pdf", server_default="custom_pdf")
+    reference_pdf_path = db.Column(db.String(300), nullable=True)
+    delivered_layout_style = db.Column(db.String(64), nullable=True)
     quoted_price = db.Column(db.Numeric(10, 2), nullable=True)
     status = db.Column(db.String(24), nullable=False, default="requested")
     razorpay_order_id = db.Column(db.String(128), nullable=True)

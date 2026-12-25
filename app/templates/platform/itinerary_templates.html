@@ -2,43 +2,293 @@
 {% block title %}Itinerary Marketplace & Custom Requests — TMA Control Plane{% endblock %}
 
 {% block content %}
-<h2 class="mb-1">Itinerary Templates &amp; Custom Requests</h2>
-<p class="text-muted mb-4">Manage curated/premium itinerary marketplace items and quote or deliver bespoke tenant requests.</p>
+<div class="mb-4">
+  <h2 class="mb-1">Itinerary Views, Marketplace Pricing &amp; Custom PDF Requests</h2>
+  <p class="text-muted mb-0">
+    Preview every itinerary UI &amp; PDF brochure style on the platform, add/remove/reprice Free &amp; Premium templates shown to tenants, and review agency-uploaded sample PDFs to code bespoke templates.
+  </p>
+</div>
 
-<div class="card shadow-sm">
-  <div class="card-header bg-white fw-bold">Tenant Custom Template Requests</div>
+<!-- 1. All Itinerary UI & PDF Views Present in Platform -->
+<div class="card shadow-sm mb-4">
+  <div class="card-header bg-white fw-bold d-flex justify-content-between align-items-center">
+    <span>All Platform Itinerary UI &amp; PDF Views (PDR Styles)</span>
+    <span class="small text-muted fw-normal">Click Preview Style to inspect the exact layout</span>
+  </div>
+  <div class="card-body">
+    <div class="row g-3 mb-3">
+      {% for v in platform_views %}
+      <div class="col-md-3">
+        <div class="border rounded p-3 h-100 d-flex flex-column {{ 'border-primary bg-light' if preview_style == v.key else 'bg-white' }}">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="badge {{ v.badge }}">{{ v.key }}</span>
+            <span class="small text-muted">{{ v.category }}</span>
+          </div>
+          <h6 class="fw-bold mb-1">{{ v.name }}</h6>
+          <p class="small text-muted flex-grow-1 mb-2">{{ v.description }}</p>
+          <a
+            href="{{ url_for('platform.platform_itinerary_view_preview', style=v.key) }}"
+            target="itineraryPreviewFrame"
+            class="btn btn-sm btn-outline-primary js-preview-view"
+            data-preview-url="{{ url_for('platform.platform_itinerary_view_preview', style=v.key) }}"
+          >Preview Style</a>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="border rounded overflow-hidden bg-white">
+      <div class="px-3 py-2 bg-light border-bottom small fw-semibold d-flex justify-content-between">
+        <span>Live Layout Preview Frame</span>
+        <a id="openPreviewNewTab" href="{{ url_for('platform.platform_itinerary_view_preview', style=preview_style) }}" target="_blank" class="text-decoration-none">Open Full Preview &nearr;</a>
+      </div>
+      <iframe
+        id="itineraryPreviewFrame"
+        name="itineraryPreviewFrame"
+        src="{{ url_for('platform.platform_itinerary_view_preview', style=preview_style) }}"
+        style="width: 100%; height: 380px; border: 0;"
+        title="Platform Itinerary View Preview"
+      ></iframe>
+    </div>
+  </div>
+</div>
+
+<!-- 2. Add New Curated / Premium Template -->
+<div class="card shadow-sm mb-4">
+  <div class="card-header bg-white fw-bold">Add Platform / Premium Itinerary Template (Shown on Tenant Admin)</div>
+  <div class="card-body">
+    <form method="POST" action="{{ url_for('platform.platform_itinerary_template_create') }}" class="row g-3 align-items-end">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold">Template Title</label>
+        <input type="text" name="title" class="form-control" placeholder="e.g. Luxury Glamping Magazine Brochure (4D)" required>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">UI / PDF Style</label>
+        <select name="layout_style" class="form-select">
+          <option value="accordion">accordion</option>
+          <option value="timeline">timeline</option>
+          <option value="magazine">magazine</option>
+          <option value="pdf_brochure">pdf_brochure</option>
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Category</label>
+        <select name="category" class="form-select">
+          {% for cat in categories %}
+            <option value="{{ cat }}">{{ cat }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Difficulty</label>
+        <select name="difficulty" class="form-select">
+          <option value="easy">easy</option>
+          <option value="moderate" selected>moderate</option>
+          <option value="challenging">challenging</option>
+          <option value="hard">hard</option>
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Duration (Days)</label>
+        <input type="number" name="duration_days" min="1" value="3" class="form-control" required>
+      </div>
+      <div class="col-md-5">
+        <label class="form-label small fw-semibold">Summary / PDR Style Description</label>
+        <input type="text" name="summary" class="form-control" placeholder="Describes the itinerary style, layout &amp; route highlights">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Price (₹)</label>
+        <input type="number" step="0.01" min="0" name="price" value="0.00" class="form-control">
+      </div>
+      <div class="col-md-3">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="is_premium" id="newTplPremium">
+          <label class="form-check-label small fw-semibold" for="newTplPremium">Premium Paid Template</label>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" name="is_published" id="newTplPublished" checked>
+          <label class="form-check-label small fw-semibold" for="newTplPublished">Show on Tenant Admin</label>
+        </div>
+      </div>
+      <div class="col-md-2 d-grid">
+        <button type="submit" class="btn btn-primary">Add Template</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- 3. Manage All Marketplace Templates (Pricing, Visibility & Remove) -->
+<div class="card shadow-sm mb-4">
+  <div class="card-header bg-white fw-bold">Marketplace &amp; Premium Templates Control (Cost Changing &amp; Add/Remove)</div>
   <div class="table-responsive">
-    <table class="table table-hover align-middle mb-0">
-      <thead class="table-light"><tr><th>Tenant</th><th>Title</th><th>Days</th><th>Status</th><th>Quote / Deliver</th></tr></thead>
-      <tbody>
-        {% for req in custom_requests %}
+    <table class="table table-hover align-middle mb-0 small">
+      <thead class="table-light">
         <tr>
-          <td class="small">{{ req.organization.name if req.organization else req.organization_id }}</td>
-          <td class="fw-semibold">{{ req.title }}</td>
-          <td>{{ req.duration_days }}</td>
-          <td><span class="badge bg-secondary">{{ req.status }}</span></td>
+          <th>Title</th>
+          <th>UI / PDF Style</th>
+          <th>Days</th>
+          <th>Tier</th>
+          <th>Price (₹)</th>
+          <th>Tenant Visible</th>
+          <th>Edit Cost / Update</th>
+          <th class="text-end">Preview / Remove</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for tpl in marketplace_templates %}
+        <tr>
+          <td class="fw-semibold">{{ tpl.title }}<div class="text-muted fw-normal">{{ tpl.summary }}</div></td>
+          <td><span class="badge bg-info text-dark">{{ tpl.layout_style }}</span></td>
+          <td>{{ tpl.duration_days }}d</td>
+          <td><span class="badge bg-{{ 'warning text-dark' if tpl.is_premium else 'success' }}">{{ 'Premium' if tpl.is_premium else 'Free' }}</span></td>
+          <td class="fw-bold">₹{{ "%.2f"|format(tpl.price) }}</td>
+          <td><span class="badge bg-{{ 'primary' if tpl.is_published else 'secondary' }}">{{ 'Shown' if tpl.is_published else 'Hidden' }}</span></td>
           <td>
-            {% if req.status == 'requested' %}
-            <form method="POST" action="{{ url_for('platform.platform_custom_template_quote', req_id=req.id) }}" class="d-flex gap-1">
+            <form method="POST" action="{{ url_for('platform.platform_itinerary_template_update', tpl_id=tpl.id) }}" class="d-flex flex-wrap gap-1 align-items-center">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-              <input type="number" step="0.01" name="quoted_price" class="form-control form-control-sm" style="width:100px;" placeholder="Price" required>
-              <button type="submit" class="btn btn-sm btn-outline-primary">Send Quote</button>
+              <select name="layout_style" class="form-select form-select-sm" style="width:115px;" title="UI/PDF Style">
+                {% for vs in ('accordion', 'timeline', 'magazine', 'pdf_brochure') %}
+                  <option value="{{ vs }}" {{ 'selected' if tpl.layout_style == vs else '' }}>{{ vs }}</option>
+                {% endfor %}
+              </select>
+              <input type="number" step="0.01" min="0" name="price" value="{{ tpl.price }}" class="form-control form-control-sm" style="width:85px;" title="Price (INR)">
+              <div class="form-check form-check-inline mb-0">
+                <input class="form-check-input" type="checkbox" name="is_premium" id="prem_{{ tpl.id }}" {{ 'checked' if tpl.is_premium else '' }}>
+                <label class="form-check-label" for="prem_{{ tpl.id }}">Prem</label>
+              </div>
+              <div class="form-check form-check-inline mb-0">
+                <input class="form-check-input" type="checkbox" name="is_published" id="pub_{{ tpl.id }}" {{ 'checked' if tpl.is_published else '' }}>
+                <label class="form-check-label" for="pub_{{ tpl.id }}">Show</label>
+              </div>
+              <button type="submit" class="btn btn-sm btn-outline-primary">Save</button>
             </form>
-            {% elif req.status in ('quoted', 'paid') %}
-            <form method="POST" action="{{ url_for('platform.platform_custom_template_deliver', req_id=req.id) }}">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-              <button type="submit" class="btn btn-sm btn-outline-success">Deliver Template</button>
-            </form>
-            {% else %}
-            <span class="text-success small">Delivered</span>
-            {% endif %}
+          </td>
+          <td class="text-end">
+            <div class="d-inline-flex gap-1">
+              <a
+                href="{{ url_for('platform.platform_itinerary_view_preview', style=tpl.layout_style, template_id=tpl.id) }}"
+                target="itineraryPreviewFrame"
+                class="btn btn-sm btn-outline-secondary js-preview-view"
+                data-preview-url="{{ url_for('platform.platform_itinerary_view_preview', style=tpl.layout_style, template_id=tpl.id) }}"
+              >Preview</a>
+              <form method="POST" action="{{ url_for('platform.platform_itinerary_template_delete', tpl_id=tpl.id) }}" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+              </form>
+            </div>
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="5" class="text-center py-4 text-muted">No custom template requests yet.</td></tr>
+        <tr><td colspan="8" class="text-center py-4 text-muted">No marketplace templates configured.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
 </div>
+
+<!-- 4. Custom Agency Requests & Sample PDFs -->
+<div class="card shadow-sm">
+  <div class="card-header bg-white fw-bold">Agency Custom Template Requests &amp; Uploaded Reference PDFs</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0 small">
+      <thead class="table-light">
+        <tr>
+          <th>Tenant</th>
+          <th>Title &amp; Brief</th>
+          <th>Style / Days</th>
+          <th>Sample PDF</th>
+          <th>Quote / Status</th>
+          <th>Quote / Deliver Coded Style / Reject</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for req in custom_requests %}
+        <tr>
+          <td>{{ req.organization.name if req.organization else req.organization_id }}</td>
+          <td>
+            <div class="fw-semibold">{{ req.title }}</div>
+            <div class="text-muted">{{ req.brief }}</div>
+          </td>
+          <td>
+            <span class="badge bg-info text-dark">{{ req.preferred_layout }}</span>
+            <span class="ms-1">{{ req.duration_days }}d</span>
+          </td>
+          <td>
+            {% if req.reference_pdf_path %}
+              <a href="{{ url_for('platform.platform_custom_template_pdf', req_id=req.id) }}" class="btn btn-sm btn-outline-dark">Download PDF</a>
+            {% else %}
+              <span class="text-muted">None</span>
+            {% endif %}
+          </td>
+          <td>
+            <span class="badge bg-secondary">{{ req.status }}</span>
+            {% if req.quoted_price %}<div class="fw-semibold mt-1">₹{{ req.quoted_price }}</div>{% endif %}
+          </td>
+          <td>
+            {% if req.status in ('requested', 'quoted') %}
+            <div class="d-flex flex-column gap-1">
+              <form method="POST" action="{{ url_for('platform.platform_custom_template_quote', req_id=req.id) }}" class="d-flex gap-1">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <input type="number" step="0.01" name="quoted_price" value="{{ req.quoted_price or '' }}" class="form-control form-control-sm" style="width:95px;" placeholder="Quote ₹" required>
+                <button type="submit" class="btn btn-sm btn-outline-primary">{{ 'Update Quote' if req.status == 'quoted' else 'Send Quote' }}</button>
+              </form>
+              {% if req.status == 'quoted' %}
+              <form method="POST" action="{{ url_for('platform.platform_custom_template_deliver', req_id=req.id) }}" class="d-flex gap-1">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <select name="layout_style" class="form-select form-select-sm" style="width:115px;">
+                  <option value="magazine">magazine</option>
+                  <option value="timeline">timeline</option>
+                  <option value="accordion">accordion</option>
+                  <option value="pdf_brochure">pdf_brochure</option>
+                  <option value="custom_pdf">custom_pdf</option>
+                </select>
+                <button type="submit" class="btn btn-sm btn-outline-success">Deliver</button>
+              </form>
+              {% endif %}
+              <form method="POST" action="{{ url_for('platform.platform_custom_template_reject', req_id=req.id) }}" class="d-inline">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <button type="submit" class="btn btn-sm btn-outline-danger">Reject</button>
+              </form>
+            </div>
+            {% elif req.status == 'paid' %}
+            <form method="POST" action="{{ url_for('platform.platform_custom_template_deliver', req_id=req.id) }}" class="d-flex gap-1">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+              <select name="layout_style" class="form-select form-select-sm" style="width:115px;">
+                <option value="magazine">magazine</option>
+                <option value="timeline">timeline</option>
+                <option value="accordion">accordion</option>
+                <option value="pdf_brochure">pdf_brochure</option>
+                <option value="custom_pdf">custom_pdf</option>
+              </select>
+              <button type="submit" class="btn btn-sm btn-outline-success">Deliver</button>
+            </form>
+            {% else %}
+              <span class="text-{{ 'success' if req.status == 'delivered' else 'danger' }} fw-semibold">
+                {{ req.status | title }} {% if req.delivered_layout_style %}({{ req.delivered_layout_style }}){% endif %}
+              </span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center py-4 text-muted">No custom template requests yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const newLink = document.getElementById('openPreviewNewTab');
+  document.querySelectorAll('.js-preview-view').forEach(function(link) {
+    link.addEventListener('click', function() {
+      if (newLink && link.dataset.previewUrl) {
+        newLink.href = link.dataset.previewUrl;
+      }
+    });
+  });
+});
+</script>
 {% endblock %}

@@ -120,3 +120,89 @@ def test_itinerary_template_copy_on_apply_and_premium_purchase(app, org_a, make_
 
         prem_days = itinerary_template_service.apply_template_to_trek(trek=trek, template=prem_tpl, org_id=org_a.id)
         assert len(prem_days) == 6
+
+
+def test_platform_template_add_price_update_and_remove(app, org_a):
+    from decimal import Decimal
+
+    with app.app_context(), tenant_context(org_a.id):
+        tpl = itinerary_template_service.create_platform_template(
+            title="Glacier Brochure Pack (4D)",
+            category="expedition",
+            difficulty="moderate",
+            duration_days=4,
+            layout_style="magazine",
+            is_premium=True,
+            price=Decimal("1999.00"),
+            is_published=True,
+        )
+        db.session.commit()
+
+        assert any(r["template"].id == tpl.id for r in itinerary_template_service.list_library_for_org(org_a.id))
+
+        itinerary_template_service.update_platform_template(
+            tpl,
+            price=Decimal("2499.00"),
+            layout_style="pdf_brochure",
+            is_premium=True,
+            is_published=True,
+        )
+        db.session.commit()
+        refreshed = [r["template"] for r in itinerary_template_service.list_library_for_org(org_a.id) if r["template"].id == tpl.id][0]
+        assert refreshed.price == Decimal("2499.00")
+        assert refreshed.layout_style == "pdf_brochure"
+
+        itinerary_template_service.remove_platform_template(tpl)
+        db.session.commit()
+        assert not any(r["template"].id == tpl.id for r in itinerary_template_service.list_library_for_org(org_a.id))
+        assert not any(t.id == tpl.id for t in itinerary_template_service.list_platform_marketplace())
+
+        # Removing a starter template stays removed even when ensure_curated_templates() runs again
+        starter = ItineraryTemplate.query.filter_by(slug="weekend-valley-trail-2d").first()
+        itinerary_template_service.remove_platform_template(starter)
+        db.session.commit()
+        assert itinerary_template_service.ensure_curated_templates() == 0
+        assert not any(t.slug == "weekend-valley-trail-2d" for t in itinerary_template_service.list_platform_marketplace())
+
+
+def test_custom_request_pdf_upload_validation(app, org_a, make_user):
+    from io import BytesIO
+    from decimal import Decimal
+    from werkzeug.datastructures import FileStorage
+
+    with app.app_context(), tenant_context(org_a.id):
+        admin = make_user(org_a, role="admin", email="pdf_req@example.com")
+        bad_file = FileStorage(stream=BytesIO(b"not a pdf"), filename="notes.txt", content_type="text/plain")
+        with pytest.raises(ValueError):
+            itinerary_template_service.submit_custom_request(
+                org_id=org_a.id,
+                requester_user_id=admin.id,
+                title="Bad File Style",
+                brief="Needs custom design",
+                pdf_file=bad_file,
+            )
+
+        good_file = FileStorage(stream=BytesIO(b"%PDF-1.4\n%Sample Agency Style\n"), filename="agency_style.pdf", content_type="application/pdf")
+        req = itinerary_template_service.submit_custom_request(
+            org_id=org_a.id,
+            requester_user_id=admin.id,
+            title="Agency Signature Style",
+            brief="Match our 2-column dark cover PDF",
+            duration_days=4,
+            preferred_layout="custom_pdf",
+            pdf_file=good_file,
+        )
+        db.session.commit()
+        assert req.reference_pdf_path is not None
+
+        itinerary_template_service.quote_custom_request(req, Decimal("4500.00"))
+        itinerary_template_service.quote_custom_request(req, Decimal("3900.00"))
+        tpl = itinerary_template_service.deliver_custom_request(
+            req,
+            [{"day_number": 1, "title": "Arrival", "description": "Camp briefing"}],
+            layout_style="pdf_brochure",
+        )
+        db.session.commit()
+        assert req.status == "delivered"
+        assert req.delivered_layout_style == "pdf_brochure"
+        assert tpl.layout_style == "pdf_brochure"

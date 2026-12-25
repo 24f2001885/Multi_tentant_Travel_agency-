@@ -1020,15 +1020,168 @@ def platform_billing_invoice_pdf(invoice_id: uuid.UUID) -> Any:
 @platform_root_bp.route("/itinerary-templates", methods=["GET"])
 @platform_admin_required
 def platform_itinerary_templates() -> Any:
-    """Platform Admin view of curated itinerary library and tenant custom template requests."""
-    from app.models.itinerary_template import CustomTemplateRequest
+    """Platform Admin control plane for itinerary UI/PDF views, marketplace pricing, and custom PDF requests."""
+    from app.models.itinerary_template import ITINERARY_VIEW_STYLES, TEMPLATE_CATEGORIES, CustomTemplateRequest
+    from app.services import itinerary_template_service
+
+    admin = current_platform_admin()
+    preview_style = (request.args.get("preview") or "accordion").strip().lower()
+    if preview_style not in ITINERARY_VIEW_STYLES:
+        preview_style = "accordion"
+
+    with tenant_bypass():
+        marketplace_templates = itinerary_template_service.list_platform_marketplace()
+        custom_requests = CustomTemplateRequest.query.order_by(CustomTemplateRequest.created_at.desc()).all()
+    return render_template(
+        "platform/itinerary_templates.html",
+        admin=admin,
+        marketplace_templates=marketplace_templates,
+        custom_requests=custom_requests,
+        platform_views=itinerary_template_service.PLATFORM_ITINERARY_VIEWS,
+        categories=TEMPLATE_CATEGORIES,
+        view_styles=ITINERARY_VIEW_STYLES,
+        preview_style=preview_style,
+    )
+
+
+@platform_bp.route("/itinerary-templates/views/<string:style>/preview", methods=["GET"])
+@platform_root_bp.route("/itinerary-templates/views/<string:style>/preview", methods=["GET"])
+@platform_admin_required
+def platform_itinerary_view_preview(style: str) -> Any:
+    """Renders live preview of any built-in itinerary UI or PDF brochure style."""
+    from app.models.itinerary_template import ItineraryTemplate
+    from app.services import itinerary_template_service
+
+    tpl_obj = None
+    raw_tpl_id = (request.args.get("template_id") or "").strip()
+    with tenant_bypass():
+        if raw_tpl_id:
+            try:
+                tpl_obj = db.session.get(ItineraryTemplate, uuid.UUID(raw_tpl_id))
+            except (ValueError, TypeError):
+                tpl_obj = None
+        trek_stub, preview_days, org_stub = itinerary_template_service.build_itinerary_view_preview(
+            style,
+            template=tpl_obj,
+        )
+    if style.strip().lower() == "pdf_brochure":
+        return render_template("trekker/itinerary_pdf.html", trek=trek_stub, itinerary=preview_days, org=org_stub)
+    return render_template(
+        "shared/itinerary_view_preview.html",
+        layout_style=trek_stub.itinerary_layout,
+        trek=trek_stub,
+        itinerary=preview_days,
+        org=org_stub,
+    )
+
+
+@platform_bp.route("/itinerary-templates/create", methods=["POST"])
+@platform_admin_required
+def platform_itinerary_template_create() -> Any:
+    from decimal import Decimal, InvalidOperation
     from app.services import itinerary_template_service
 
     admin = current_platform_admin()
     with tenant_bypass():
-        itinerary_template_service.ensure_curated_templates()
-        custom_requests = CustomTemplateRequest.query.order_by(CustomTemplateRequest.created_at.desc()).all()
-    return render_template("platform/itinerary_templates.html", admin=admin, custom_requests=custom_requests)
+        try:
+            price = Decimal(request.form.get("price", "0").strip() or "0")
+            is_premium = request.form.get("is_premium") in ("on", "true", "1", "yes")
+            is_published = request.form.get("is_published", "on") in ("on", "true", "1", "yes")
+            tpl = itinerary_template_service.create_platform_template(
+                title=request.form.get("title", "").strip(),
+                category=request.form.get("category", "high_altitude").strip(),
+                difficulty=request.form.get("difficulty", "moderate").strip(),
+                duration_days=int(request.form.get("duration_days", "3").strip() or "3"),
+                layout_style=request.form.get("layout_style", "accordion").strip(),
+                style_notes=request.form.get("style_notes", "").strip() or None,
+                summary=request.form.get("summary", "").strip() or None,
+                is_premium=is_premium,
+                price=price,
+                is_published=is_published,
+            )
+            current_app.logger.info("PlatformAdmin %s created itinerary template %s (price=%s)", admin.id, tpl.slug, tpl.price)
+            db.session.commit()
+            flash(f"Added marketplace template '{tpl.title}' ({tpl.layout_style}, ₹{tpl.price}).", "success")
+        except (ValueError, InvalidOperation) as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+    return redirect(url_for("platform.platform_itinerary_templates"))
+
+
+@platform_bp.route("/itinerary-templates/<uuid:tpl_id>/update", methods=["POST"])
+@platform_admin_required
+def platform_itinerary_template_update(tpl_id: uuid.UUID) -> Any:
+    from decimal import Decimal, InvalidOperation
+    from app.models.itinerary_template import ItineraryTemplate
+    from app.services import itinerary_template_service
+
+    admin = current_platform_admin()
+    with tenant_bypass():
+        tpl = db.get_or_404(ItineraryTemplate, tpl_id)
+        try:
+            is_premium = request.form.get("is_premium") in ("on", "true", "1", "yes")
+            is_published = request.form.get("is_published") in ("on", "true", "1", "yes")
+            price = Decimal(request.form.get("price", "0").strip() or "0")
+            dur = int(request.form.get("duration_days", str(tpl.duration_days)).strip() or tpl.duration_days)
+            itinerary_template_service.update_platform_template(
+                tpl,
+                title=request.form.get("title", tpl.title).strip(),
+                layout_style=request.form.get("layout_style", tpl.layout_style).strip(),
+                duration_days=dur,
+                is_premium=is_premium,
+                price=price,
+                is_published=is_published,
+                style_notes=request.form.get("style_notes"),
+            )
+            current_app.logger.info("PlatformAdmin %s updated itinerary template %s (price=%s)", admin.id, tpl.slug, tpl.price)
+            db.session.commit()
+            flash(f"Updated template '{tpl.title}' (₹{tpl.price}, visible={tpl.is_published}).", "success")
+        except (ValueError, InvalidOperation) as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+    return redirect(url_for("platform.platform_itinerary_templates"))
+
+
+@platform_bp.route("/itinerary-templates/<uuid:tpl_id>/delete", methods=["POST"])
+@platform_admin_required
+def platform_itinerary_template_delete(tpl_id: uuid.UUID) -> Any:
+    from app.models.itinerary_template import ItineraryTemplate
+    from app.services import itinerary_template_service
+
+    admin = current_platform_admin()
+    with tenant_bypass():
+        tpl = db.get_or_404(ItineraryTemplate, tpl_id)
+        itinerary_template_service.remove_platform_template(tpl)
+        current_app.logger.info("PlatformAdmin %s removed itinerary template %s", admin.id, tpl.slug)
+        db.session.commit()
+        flash(f"Removed template '{tpl.title}' from marketplace and tenant libraries.", "warning")
+    return redirect(url_for("platform.platform_itinerary_templates"))
+
+
+@platform_bp.route("/itinerary-templates/custom/<uuid:req_id>/pdf", methods=["GET"])
+@platform_admin_required
+def platform_custom_template_pdf(req_id: uuid.UUID) -> Any:
+    from flask import Response
+    from app.models.itinerary_template import CustomTemplateRequest
+
+    with tenant_bypass():
+        req = db.get_or_404(CustomTemplateRequest, req_id)
+        if not req.reference_pdf_path:
+            abort(404)
+        abs_p = (
+            req.reference_pdf_path
+            if os.path.isabs(req.reference_pdf_path)
+            else os.path.join(os.getcwd(), req.reference_pdf_path)
+        )
+        if not os.path.exists(abs_p):
+            abort(404)
+        with open(abs_p, "rb") as fh:
+            pdf_bytes = fh.read()
+    return Response(
+        pdf_bytes,
+        mimetype="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="custom_sample_{req.id}.pdf"'},
+    )
 
 
 @platform_bp.route("/itinerary-templates/custom/<uuid:req_id>/quote", methods=["POST"])
@@ -1043,10 +1196,24 @@ def platform_custom_template_quote(req_id: uuid.UUID) -> Any:
         try:
             itinerary_template_service.quote_custom_request(req, Decimal(request.form.get("quoted_price", "0")))
             db.session.commit()
-            flash("Custom template quote sent.", "success")
+            flash(f"Updated custom template quote to ₹{req.quoted_price}.", "success")
         except (ValueError, InvalidOperation) as exc:
             db.session.rollback()
             flash(str(exc), "danger")
+    return redirect(url_for("platform.platform_itinerary_templates"))
+
+
+@platform_bp.route("/itinerary-templates/custom/<uuid:req_id>/reject", methods=["POST"])
+@platform_admin_required
+def platform_custom_template_reject(req_id: uuid.UUID) -> Any:
+    from app.models.itinerary_template import CustomTemplateRequest
+    from app.services import itinerary_template_service
+
+    with tenant_bypass():
+        req = db.get_or_404(CustomTemplateRequest, req_id)
+        itinerary_template_service.reject_custom_request(req)
+        db.session.commit()
+        flash(f"Marked custom request '{req.title}' as rejected.", "warning")
     return redirect(url_for("platform.platform_itinerary_templates"))
 
 
@@ -1058,6 +1225,8 @@ def platform_custom_template_deliver(req_id: uuid.UUID) -> Any:
 
     with tenant_bypass():
         req = db.get_or_404(CustomTemplateRequest, req_id)
+        layout_style = request.form.get("layout_style", req.preferred_layout or "magazine").strip()
+        style_notes = request.form.get("style_notes", "").strip() or None
         days_payload = [
             {
                 "day_number": d,
@@ -1066,8 +1235,13 @@ def platform_custom_template_deliver(req_id: uuid.UUID) -> Any:
             }
             for d in range(1, max(1, int(req.duration_days or 1)) + 1)
         ]
-        itinerary_template_service.deliver_custom_request(req, days_payload)
+        itinerary_template_service.deliver_custom_request(
+            req,
+            days_payload,
+            layout_style=layout_style,
+            style_notes=style_notes,
+        )
         db.session.commit()
-    flash(f"Delivered custom template '{req.title}' to tenant library.", "success")
+    flash(f"Delivered custom template '{req.title}' ({layout_style}) to tenant library.", "success")
     return redirect(url_for("platform.platform_itinerary_templates"))
 

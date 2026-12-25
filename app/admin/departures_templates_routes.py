@@ -97,7 +97,41 @@ def itinerary_templates_list():
         library=library,
         treks=treks,
         custom_requests=custom_requests,
+        platform_views=itinerary_template_service.PLATFORM_ITINERARY_VIEWS,
         layout=layout,
+    )
+
+
+@admin_bp.route("/itinerary-templates/views/<string:style>/preview", methods=["GET"])
+@login_required
+@role_required("admin", "staff")
+@requires_capability("itinerary.use_templates")
+def itinerary_view_preview(style: str):
+    tpl_obj = None
+    raw_tpl_id = (request.args.get("template_id") or "").strip()
+    if raw_tpl_id:
+        try:
+            tpl_uuid = uuid.UUID(raw_tpl_id)
+            tpl_obj = ItineraryTemplate.query.filter(
+                ItineraryTemplate.id == tpl_uuid,
+                (ItineraryTemplate.organization_id == g.organization.id) | ItineraryTemplate.organization_id.is_(None),
+            ).first_or_404()
+        except ValueError:
+            tpl_obj = None
+
+    trek_stub, preview_days, org_stub = itinerary_template_service.build_itinerary_view_preview(
+        style,
+        template=tpl_obj,
+        org=g.organization,
+    )
+    if style.strip().lower() == "pdf_brochure":
+        return render_template("trekker/itinerary_pdf.html", trek=trek_stub, itinerary=preview_days, org=org_stub)
+    return render_template(
+        "shared/itinerary_view_preview.html",
+        layout_style=trek_stub.itinerary_layout,
+        trek=trek_stub,
+        itinerary=preview_days,
+        org=org_stub,
     )
 
 
@@ -165,6 +199,8 @@ def itinerary_custom_request():
     title = request.form.get("title", "").strip()
     brief = request.form.get("brief", "").strip()
     duration = request.form.get("duration_days", "5").strip()
+    preferred_layout = request.form.get("preferred_layout", "custom_pdf").strip()
+    pdf_file = request.files.get("reference_pdf")
     try:
         itinerary_template_service.submit_custom_request(
             org_id=g.organization.id,
@@ -172,6 +208,8 @@ def itinerary_custom_request():
             title=title,
             brief=brief,
             duration_days=int(duration or 5),
+            preferred_layout=preferred_layout,
+            pdf_file=pdf_file,
         )
         db.session.commit()
         flash("Custom itinerary template request submitted to platform team.", "success")

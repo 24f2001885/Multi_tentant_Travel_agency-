@@ -105,3 +105,117 @@ def test_p20_routes_capability_gating_custom_request_and_isolation(
     assert client_b.get(f"/admin/treks/{trek_a_id}/departures").status_code == 404
     lib_b = client_b.get("/admin/itinerary-templates")
     assert b"Bespoke Spiti Traverse" not in lib_b.data
+
+
+def test_platform_itinerary_views_pricing_add_remove_and_pdf_upload(
+    app, org_a, org_b, make_user, client_a, client_b, client_platform, platform_admin
+):
+    from io import BytesIO
+
+    with app.app_context(), tenant_context(org_a.id):
+        admin_a = make_user(org_a, role="admin", email="itpl_a@example.com")
+        db.session.get(Organization, org_a.id).tenant_admin_user_id = admin_a.id
+        admin_a_id = admin_a.id
+        db.session.commit()
+    with app.app_context(), tenant_context(org_b.id):
+        admin_b = make_user(org_b, role="admin", email="itpl_b@example.com")
+        db.session.get(Organization, org_b.id).tenant_admin_user_id = admin_b.id
+        admin_b_id = admin_b.id
+        db.session.commit()
+
+    client_platform.post(
+        "/platform/login",
+        data={"email": platform_admin.email, "password": "change-me-platform-password"},
+        follow_redirects=False,
+    )
+
+    plat_get = client_platform.get("/platform/itinerary-templates")
+    assert plat_get.status_code == 200
+    assert b"All Platform Itinerary UI &amp; PDF Views" in plat_get.data
+    for style in ("accordion", "timeline", "magazine", "pdf_brochure"):
+        prev = client_platform.get(f"/platform/itinerary-templates/views/{style}/preview")
+        assert prev.status_code == 200
+
+    # Platform Admin adds a new premium template, then changes its cost
+    add_resp = client_platform.post(
+        "/platform/itinerary-templates/create",
+        data={
+            "title": "Luxury Editorial Brochure (5D)",
+            "layout_style": "magazine",
+            "category": "expedition",
+            "difficulty": "moderate",
+            "duration_days": "5",
+            "summary": "Custom magazine style pack",
+            "price": "2100.00",
+            "is_premium": "on",
+            "is_published": "on",
+        },
+        follow_redirects=True,
+    )
+    assert add_resp.status_code == 200
+    assert b"Luxury Editorial Brochure (5D)" in add_resp.data
+
+    with app.app_context():
+        new_tpl_id = ItineraryTemplate.query.filter_by(title="Luxury Editorial Brochure (5D)").first().id
+
+    upd_resp = client_platform.post(
+        f"/platform/itinerary-templates/{new_tpl_id}/update",
+        data={
+            "title": "Luxury Editorial Brochure (5D)",
+            "layout_style": "pdf_brochure",
+            "price": "2750.00",
+            "is_premium": "on",
+            "is_published": "on",
+        },
+        follow_redirects=True,
+    )
+    assert upd_resp.status_code == 200
+
+    with client_a.session_transaction() as sess:
+        sess["_user_id"] = str(admin_a_id)
+    tenant_lib = client_a.get("/admin/itinerary-templates")
+    assert tenant_lib.status_code == 200
+    assert b"Luxury Editorial Brochure (5D)" in tenant_lib.data
+    assert b"2750.00" in tenant_lib.data
+    assert client_a.get("/admin/itinerary-templates/views/magazine/preview").status_code == 200
+
+    # Platform Admin removes the template -> vanishes from Tenant Admin
+    del_resp = client_platform.post(f"/platform/itinerary-templates/{new_tpl_id}/delete", follow_redirects=True)
+    assert del_resp.status_code == 200
+    tenant_lib_after = client_a.get("/admin/itinerary-templates")
+    assert b"Luxury Editorial Brochure (5D)" not in tenant_lib_after.data
+
+    # Tenant Admin submits custom style request with sample PDF upload
+    req_resp = client_a.post(
+        "/admin/itinerary-templates/custom-request",
+        data={
+            "title": "Summit Agency Custom PDF",
+            "duration_days": "4",
+            "preferred_layout": "custom_pdf",
+            "brief": "2-column dark forest brochure with gear checklist",
+            "reference_pdf": (BytesIO(b"%PDF-1.4\n%Agency sample layout\n"), "agency_sample.pdf"),
+        },
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert req_resp.status_code == 200
+    assert b"PDF Uploaded" in req_resp.data
+
+    with app.app_context(), tenant_context(org_a.id):
+        req_id = CustomTemplateRequest.query.filter_by(organization_id=org_a.id, title="Summit Agency Custom PDF").first().id
+
+    pdf_dl = client_platform.get(f"/platform/itinerary-templates/custom/{req_id}/pdf")
+    assert pdf_dl.status_code == 200
+    assert pdf_dl.mimetype == "application/pdf"
+    assert pdf_dl.data.startswith(b"%PDF-1.4")
+
+    client_platform.post(f"/platform/itinerary-templates/custom/{req_id}/quote", data={"quoted_price": "3200.00"})
+    client_platform.post(f"/platform/itinerary-templates/custom/{req_id}/deliver", data={"layout_style": "magazine"})
+
+    with app.app_context(), tenant_context(org_a.id):
+        deliv_id = CustomTemplateRequest.query.filter_by(id=req_id).first().delivered_template_id
+
+    # Cross-tenant isolation: Tenant B cannot preview Tenant A's private delivered custom template
+    with client_b.session_transaction() as sess:
+        sess["_user_id"] = str(admin_b_id)
+    assert client_b.get(f"/admin/itinerary-templates/views/magazine/preview?template_id={deliv_id}").status_code == 404

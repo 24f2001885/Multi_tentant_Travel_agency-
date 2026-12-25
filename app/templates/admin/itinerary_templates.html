@@ -4,8 +4,30 @@
 
 {% block content %}
 <div class="container-fluid py-3">
-      <h2 class="mb-1">Itinerary Template Library &amp; Marketplace</h2>
-      <p class="text-muted mb-4">Apply curated or purchased templates into any trek as an independent copy, or request a bespoke custom itinerary.</p>
+      <h2 class="mb-1">Itinerary Views, Template Library &amp; Custom PDF Requests</h2>
+      <p class="text-muted mb-4">Preview all platform itinerary UI &amp; PDF brochure styles, apply or purchase curated templates into your treks, or upload your own agency PDF design so our team can code a custom style for you.</p>
+
+      <!-- Built-in Platform Itinerary Views Gallery -->
+      <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-bold">Platform Itinerary UI &amp; PDF Brochure Views</div>
+        <div class="card-body">
+          <div class="row g-3">
+            {% for v in platform_views %}
+            <div class="col-md-3">
+              <div class="border rounded p-3 h-100 d-flex flex-column">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                  <span class="badge {{ v.badge }}">{{ v.key }}</span>
+                  <span class="small text-muted">{{ v.category }}</span>
+                </div>
+                <h6 class="fw-bold mb-1">{{ v.name }}</h6>
+                <p class="small text-muted flex-grow-1 mb-2">{{ v.description }}</p>
+                <a href="{{ url_for('admin.itinerary_view_preview', style=v.key) }}" target="_blank" class="btn btn-sm btn-outline-primary">Preview View &nearr;</a>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
 
       <div class="row g-4 mb-4">
         {% for item in library %}
@@ -13,7 +35,10 @@
         <div class="col-md-4">
           <div class="card shadow-sm h-100">
             <div class="card-header bg-white d-flex justify-content-between align-items-center">
-              <span class="badge bg-secondary text-uppercase">{{ tpl.category | replace('_', ' ') }}</span>
+              <div class="d-flex gap-1">
+                <span class="badge bg-secondary text-uppercase">{{ tpl.category | replace('_', ' ') }}</span>
+                <span class="badge bg-info text-dark">{{ tpl.layout_style or 'accordion' }}</span>
+              </div>
               {% if tpl.is_premium and not item.is_unlocked %}
                 <span class="badge bg-warning text-dark">Premium ₹{{ tpl.price }}</span>
               {% else %}
@@ -24,6 +49,9 @@
               <h5 class="card-title">{{ tpl.title }}</h5>
               <p class="text-muted small">{{ tpl.duration_days }} days &middot; {{ tpl.difficulty | title }}</p>
               <p class="small flex-grow-1">{{ tpl.summary }}</p>
+              <div class="mb-2">
+                <a href="{{ url_for('admin.itinerary_view_preview', style=(tpl.layout_style or 'accordion'), template_id=tpl.id) }}" target="_blank" class="small text-decoration-none">Preview {{ tpl.layout_style or 'accordion' }} layout &nearr;</a>
+              </div>
               {% if item.is_unlocked %}
               <form method="POST" action="{{ url_for('admin.itinerary_template_apply', id=tpl.id) }}" class="mt-2">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
@@ -50,22 +78,51 @@
       </div>
 
       <div class="card shadow-sm">
-        <div class="card-header bg-white fw-bold">Request a Bespoke Paid Custom Template</div>
+        <div class="card-header bg-white fw-bold">Have Your Own Agency PDF / Itinerary Style? Request Bespoke Development</div>
         <div class="card-body">
-          <form method="POST" action="{{ url_for('admin.itinerary_custom_request') }}" class="row g-3">
+          <p class="small text-muted mb-3">Attach a sample PDF of your agency's itinerary style. Platform engineers will quote pricing, code your custom UI/PDF template, and deliver it straight into your library.</p>
+          <form method="POST" action="{{ url_for('admin.itinerary_custom_request') }}" enctype="multipart/form-data" class="row g-3">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-            <div class="col-md-5"><input type="text" name="title" class="form-control" placeholder="Custom Trek Title" required></div>
-            <div class="col-md-2"><input type="number" name="duration_days" class="form-control" value="5" min="1" required></div>
-            <div class="col-md-5"><input type="text" name="brief" class="form-control" placeholder="Route, altitude profile, inclusions brief" required></div>
-            <div class="col-12 d-flex justify-content-end"><button type="submit" class="btn btn-outline-primary">Submit Custom Request</button></div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Custom Style / Trek Title</label>
+              <input type="text" name="title" class="form-control" placeholder="Custom Agency Brochure Style" required>
+            </div>
+            <div class="col-md-2">
+              <label class="form-label small fw-semibold">Days</label>
+              <input type="number" name="duration_days" class="form-control" value="5" min="1" required>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold">Target Style Type</label>
+              <select name="preferred_layout" class="form-select">
+                <option value="custom_pdf">Custom Coded PDF / UI Style</option>
+                <option value="magazine">Magazine Brochure</option>
+                <option value="timeline">Trail Timeline</option>
+                <option value="pdf_brochure">A4 Printable Brochure</option>
+              </select>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold">Sample Template PDF (Optional)</label>
+              <input type="file" name="reference_pdf" accept=".pdf,application/pdf" class="form-control">
+            </div>
+            <div class="col-md-9">
+              <input type="text" name="brief" class="form-control" placeholder="Route, layout expectations, colors, inclusions brief" required>
+            </div>
+            <div class="col-md-3 d-grid"><button type="submit" class="btn btn-outline-primary">Submit Custom Request &amp; PDF</button></div>
           </form>
 
           {% if custom_requests %}
           <table class="table table-sm mt-3 mb-0">
-            <thead><tr><th>Title</th><th>Days</th><th>Quote</th><th>Status</th></tr></thead>
+            <thead><tr><th>Title</th><th>Style</th><th>Days</th><th>Sample PDF</th><th>Quote</th><th>Status</th></tr></thead>
             <tbody>
               {% for req in custom_requests %}
-              <tr><td>{{ req.title }}</td><td>{{ req.duration_days }}</td><td>{% if req.quoted_price %}₹{{ req.quoted_price }}{% else %}Pending{% endif %}</td><td><span class="badge bg-info text-dark">{{ req.status }}</span></td></tr>
+              <tr>
+                <td>{{ req.title }}</td>
+                <td><span class="badge bg-light text-dark border">{{ req.delivered_layout_style or req.preferred_layout }}</span></td>
+                <td>{{ req.duration_days }}</td>
+                <td>{% if req.reference_pdf_path %}<span class="badge bg-success-subtle text-success">PDF Uploaded</span>{% else %}—{% endif %}</td>
+                <td>{% if req.quoted_price %}₹{{ req.quoted_price }}{% else %}Pending{% endif %}</td>
+                <td><span class="badge bg-info text-dark">{{ req.status }}</span></td>
+              </tr>
               {% endfor %}
             </tbody>
           </table>
