@@ -24,3 +24,7 @@ select = [
     "F7",   # syntax / undefined in __all__
     "F82",  # undefined names (F821, etc.)
 ]
+
+[tool.djlint]
+profile = "jinja"
+ignore = "H021,H023,H029,H030"

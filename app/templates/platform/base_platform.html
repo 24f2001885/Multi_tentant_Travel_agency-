@@ -43,7 +43,7 @@
 </head>
 <body>
   <div class="d-flex">
-    {% include 'shared/sidebar_platform.html' %}
+    {% include "shared/sidebar_platform.html" %}
     <main class="flex-grow-1 p-4" style="min-height: 100vh; overflow-y: auto;">
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
