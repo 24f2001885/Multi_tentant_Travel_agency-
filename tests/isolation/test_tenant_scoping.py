@@ -42,6 +42,8 @@ from app.models.policy import PolicyAcceptance
 from app.models.message_log import MessageLog, SavedTestRecipient
 from app.models.billing import (
     DailyUsageRollup,
+    PlatformBillingTransaction,
+    PlatformTenantInvoice,
     TenantApiKey,
     TenantBillingAccount,
     UsageEvent,
@@ -518,6 +520,33 @@ def _make_daily_usage_rollup_row(org):
     return r
 
 
+def _make_platform_tenant_invoice_row(org):
+    inv = PlatformTenantInvoice(
+        organization_id=org.id,
+        invoice_number=f"PTINV-ISO-{uuid.uuid4().hex[:8].upper()}",
+        billing_period="2026-12",
+        billing_mode="plan",
+        due_date=datetime.now(timezone.utc).date(),
+        status="pending",
+    )
+    db.session.add(inv)
+    db.session.flush()
+    return inv
+
+
+def _make_platform_billing_transaction_row(org):
+    txn = PlatformBillingTransaction(
+        organization_id=org.id,
+        transaction_type="autopay_deduction",
+        payment_method="autopay",
+        status="success",
+        description="Isolation test transaction",
+    )
+    db.session.add(txn)
+    db.session.flush()
+    return txn
+
+
 def _make_trek_departure_row(org):
     t = _make_trek_row(org)
     dep = TrekDeparture(
@@ -644,6 +673,8 @@ MODEL_FACTORIES = {
     TenantApiKey: _make_tenant_api_key_row,
     UsageEvent: _make_usage_event_row,
     DailyUsageRollup: _make_daily_usage_rollup_row,
+    PlatformTenantInvoice: _make_platform_tenant_invoice_row,
+    PlatformBillingTransaction: _make_platform_billing_transaction_row,
     TrekDeparture: _make_trek_departure_row,
     TemplatePurchase: _make_template_purchase_row,
     CustomTemplateRequest: _make_custom_template_request_row,

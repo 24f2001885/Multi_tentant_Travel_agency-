@@ -4,14 +4,20 @@
 
 {% block content %}
 <div class="container-fluid py-3">
-      <h2 class="mb-1">Messaging Usage, Quota &amp; API Keys</h2>
-      <p class="text-muted mb-4">Statement for <strong>{{ statement.period }}</strong> ({{ statement.account.billing_mode | upper }} mode).</p>
+      <h2 class="mb-1">Messaging Usage, Platform Rent, Invoices &amp; API Keys</h2>
+      <p class="text-muted mb-3">Statement for <strong>{{ statement.period }}</strong> ({{ statement.account.billing_mode | upper }} mode).</p>
+
+      <div class="alert alert-info mb-4 small" role="alert">
+        <strong>Plan Mode &amp; Quota Guide:</strong>
+        {{ billing_mode_descriptions.get(statement.account.billing_mode, '') }}
+        Each delivered/sent Email, SMS, or WhatsApp message consumes <strong>1 Monthly Unit</strong> toward your <strong>Quota ({{ statement.account.monthly_quota_units }})</strong>.
+      </div>
 
       <div class="row g-3 mb-4">
         <div class="col-md-3"><div class="card shadow-sm p-3"><div class="small text-muted">Monthly Units Used</div><div class="h4 mb-0">{{ statement.total_units }} / {{ statement.account.monthly_quota_units }}</div></div></div>
-        <div class="col-md-3"><div class="card shadow-sm p-3"><div class="small text-muted">Month-to-Date Cost</div><div class="h4 mb-0">₹{{ statement.total_cost }}</div></div></div>
-        <div class="col-md-3"><div class="card shadow-sm p-3"><div class="small text-muted">Prepaid Credit Balance</div><div class="h4 mb-0">₹{{ statement.account.credit_balance }}</div></div></div>
-        <div class="col-md-3"><div class="card shadow-sm p-3"><div class="small text-muted">Quota Threshold Alert</div><div class="fw-bold">{{ statement.account.alert_threshold_pct }}% {% if statement.account.alert_sent_at %}<span class="badge bg-warning text-dark">Triggered</span>{% endif %}</div></div></div>
+        <div class="col-md-3"><div class="card shadow-sm p-3"><div class="small text-muted">Messaging Worth</div><div class="h4 mb-0">₹{{ statement.total_cost }}</div></div></div>
+        <div class="col-md-3"><div class="card shadow-sm p-3"><div class="small text-muted">Monthly Rent / Credits</div><div class="h5 mb-0">₹{{ "%.2f"|format(overview.monthly_rent) }} <small class="text-muted">/ ₹{{ statement.account.credit_balance }}</small></div></div></div>
+        <div class="col-md-3"><div class="card shadow-sm p-3"><div class="small text-muted">Due Cost &amp; Deadline</div><div class="h5 mb-0 {{ 'text-danger' if overview.total_due > 0 else 'text-success' }}">₹{{ "%.2f"|format(overview.total_due) }}</div><div class="small text-muted">Due: {{ overview.next_due_date.strftime('%d %b %Y') if overview.next_due_date else '—' }}</div></div></div>
       </div>
 
       <div class="row g-4 mb-4">
@@ -75,6 +81,36 @@
               <button type="submit" class="btn btn-primary">Generate Key</button>
             </div>
           </form>
+        </div>
+      </div>
+
+      <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white fw-bold">Platform Billing Invoices &amp; Autopay History</div>
+        <div class="table-responsive">
+          <table class="table table-hover align-middle mb-0 small">
+            <thead class="table-light">
+              <tr><th>Invoice #</th><th>Period</th><th>Rent</th><th>Messaging</th><th>Features</th><th>Total</th><th>Paid</th><th>Due</th><th>Deadline</th><th>Status</th><th>PDF</th></tr>
+            </thead>
+            <tbody>
+              {% for inv in overview.invoices %}
+              <tr>
+                <td><code>{{ inv.invoice_number }}</code></td>
+                <td>{{ inv.billing_period }}</td>
+                <td>₹{{ "%.2f"|format(inv.monthly_rent_amount) }}</td>
+                <td>₹{{ "%.2f"|format(inv.messaging_amount) }} ({{ inv.messaging_units }})</td>
+                <td>₹{{ "%.2f"|format(inv.feature_usage_amount) }}</td>
+                <td class="fw-bold">₹{{ "%.2f"|format(inv.total_amount) }}</td>
+                <td class="text-success">₹{{ "%.2f"|format(inv.paid_amount) }}</td>
+                <td class="{{ 'text-danger fw-bold' if inv.due_amount > 0 else 'text-muted' }}">₹{{ "%.2f"|format(inv.due_amount) }}</td>
+                <td>{{ inv.due_date.strftime('%Y-%m-%d') if inv.due_date else '—' }}</td>
+                <td><span class="badge bg-{{ 'success' if inv.status in ('autopaid', 'paid') else ('warning text-dark' if inv.status == 'pending' else 'danger') }}">{{ inv.status }}</span></td>
+                <td><a href="{{ url_for('admin.download_platform_invoice_pdf', invoice_id=inv.id) }}" class="btn btn-sm btn-outline-secondary">PDF</a></td>
+              </tr>
+              {% else %}
+              <tr><td colspan="11" class="text-center py-3 text-muted">No platform billing invoices issued yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
         </div>
       </div>
 

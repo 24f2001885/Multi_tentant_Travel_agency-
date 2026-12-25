@@ -296,6 +296,224 @@
   </div>
 </div>
 
+<!-- Tenant Billing Details, Monthly Rent, Autopay & Platform Invoices -->
+<div id="tenant-billing" class="card shadow-sm mt-2 mb-4 border-secondary-subtle">
+  <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <div>
+      <h5 class="fw-bold mb-0"><i class="bi bi-receipt-cutoff me-2 text-primary"></i>Tenant Billing, Monthly Rent, Autopay &amp; Invoices</h5>
+      <small class="text-muted">Monthly rental cost, messaging usage worth, Autopay collections, due balance &amp; deadline, and platform-tenant transactions.</small>
+    </div>
+    <span class="badge bg-info text-dark text-uppercase px-3 py-2">{{ billing_overview.account.billing_mode }} mode</span>
+  </div>
+  <div class="card-body p-4">
+    <div class="row g-3 mb-4">
+      <div class="col-md">
+        <div class="border rounded p-3 bg-light h-100">
+          <div class="small text-muted">Monthly Rental Cost</div>
+          <div class="h5 fw-bold mb-0">₹{{ "%.2f"|format(billing_overview.monthly_rent) }}</div>
+          <div class="small text-muted text-capitalize">{{ org.subscription_tier or 'enterprise' }} tier</div>
+        </div>
+      </div>
+      <div class="col-md">
+        <div class="border rounded p-3 bg-light h-100">
+          <div class="small text-muted">Messaging Worth ({{ billing_overview.statement.period }})</div>
+          <div class="h5 fw-bold mb-0">₹{{ "%.2f"|format(billing_overview.statement.total_cost) }}</div>
+          <div class="small text-muted">{{ billing_overview.statement.total_units }} / {{ billing_overview.account.monthly_quota_units }} units</div>
+        </div>
+      </div>
+      <div class="col-md">
+        <div class="border rounded p-3 bg-light h-100">
+          <div class="small text-muted">Collected via Autopay</div>
+          <div class="h5 fw-bold text-success mb-0">₹{{ "%.2f"|format(billing_overview.autopay_collected_total) }}</div>
+          <div class="small text-muted">{{ 'Autopay Active' if billing_overview.account.autopay_enabled else 'Autopay Off' }}</div>
+        </div>
+      </div>
+      <div class="col-md">
+        <div class="border rounded p-3 bg-light h-100">
+          <div class="small text-muted">Due Cost</div>
+          <div class="h5 fw-bold {{ 'text-danger' if billing_overview.total_due > 0 else 'text-success' }} mb-0">₹{{ "%.2f"|format(billing_overview.total_due) }}</div>
+          <div class="small text-muted">Feature add-on: ₹{{ "%.2f"|format(billing_overview.feature_usage_charge) }}</div>
+        </div>
+      </div>
+      <div class="col-md">
+        <div class="border rounded p-3 bg-light h-100">
+          <div class="small text-muted">Payment Deadline</div>
+          <div class="h5 fw-bold mb-0">{{ billing_overview.next_due_date.strftime('%d %b %Y') if billing_overview.next_due_date else '—' }}</div>
+          <div class="small text-muted">Due day: {{ billing_overview.account.payment_due_day }}th/mo</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="row g-4 mb-4">
+      <div class="col-lg-6">
+        <div class="border rounded p-3 h-100">
+          <h6 class="fw-bold mb-3">Update Tenant Billing &amp; Autopay Profile</h6>
+          <form method="POST" action="{{ url_for('platform.platform_billing_account_update', org_id=org.id) }}" class="row g-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+            <input type="hidden" name="next" value="org_detail"/>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Billing Mode</label>
+              <select name="billing_mode" class="form-select form-select-sm">
+                {% for bm in ('plan', 'prepaid', 'postpaid') %}
+                  <option value="{{ bm }}" {{ 'selected' if billing_overview.account.billing_mode == bm else '' }}>{{ bm }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Monthly Rent (₹)</label>
+              <input type="number" step="0.01" name="monthly_rent" value="{{ billing_overview.monthly_rent }}" class="form-control form-control-sm" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Feature Charges (₹)</label>
+              <input type="number" step="0.01" name="feature_usage_charge" value="{{ billing_overview.feature_usage_charge }}" class="form-control form-control-sm" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Monthly Quota (Units)</label>
+              <input type="number" name="monthly_quota_units" value="{{ billing_overview.account.monthly_quota_units }}" class="form-control form-control-sm">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Prepaid Credits (₹)</label>
+              <input type="number" step="0.01" name="credit_balance" value="{{ billing_overview.account.credit_balance }}" class="form-control form-control-sm">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Due Day (1-28)</label>
+              <input type="number" min="1" max="28" name="payment_due_day" value="{{ billing_overview.account.payment_due_day }}" class="form-control form-control-sm">
+            </div>
+            <div class="col-md-7">
+              <label class="form-label small fw-semibold">Autopay Mandate / Reference</label>
+              <input type="text" name="autopay_reference" value="{{ billing_overview.account.autopay_reference or '' }}" class="form-control form-control-sm" placeholder="e.g. mandate_upi_xyz">
+            </div>
+            <div class="col-md-5 d-flex align-items-end">
+              <div class="form-check">
+                <input class="form-check-input" type="checkbox" name="autopay_enabled" id="orgAutopayToggle" {{ 'checked' if billing_overview.account.autopay_enabled else '' }}>
+                <label class="form-check-label small fw-semibold" for="orgAutopayToggle">Autopay Enabled</label>
+              </div>
+            </div>
+            <div class="col-12 d-flex justify-content-end mt-2">
+              <button type="submit" class="btn btn-sm btn-primary">Save Billing Settings</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="col-lg-6">
+        <div class="border rounded p-3 h-100">
+          <h6 class="fw-bold mb-1">Generate &amp; Email Invoice to Tenant Owner</h6>
+          <div class="small text-muted mb-3">Recipient: <strong>{{ billing_overview.owner_email or 'No owner email configured' }}</strong></div>
+          <form method="POST" action="{{ url_for('platform.platform_billing_generate_invoice', org_id=org.id) }}" class="row g-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+            <input type="hidden" name="next" value="org_detail"/>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Rent (₹)</label>
+              <input type="number" step="0.01" name="monthly_rent" value="{{ billing_overview.monthly_rent }}" class="form-control form-control-sm" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Feature Charges (₹)</label>
+              <input type="number" step="0.01" name="feature_usage_charge" value="{{ billing_overview.feature_usage_charge }}" class="form-control form-control-sm" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Payment Deadline</label>
+              <input type="date" name="due_date" value="{{ billing_overview.next_due_date.isoformat() if billing_overview.next_due_date else today_str }}" class="form-control form-control-sm">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">GST %</label>
+              <input type="number" step="0.01" name="gst_rate_pct" value="18.00" class="form-control form-control-sm">
+            </div>
+            <div class="col-md-8">
+              <label class="form-label small fw-semibold">Notes</label>
+              <input type="text" name="notes" class="form-control form-control-sm" placeholder="Monthly rent + messaging + feature usage">
+            </div>
+            <div class="col-12 d-flex justify-content-between align-items-center mt-2">
+              <div class="d-flex gap-3">
+                <div class="form-check">
+                  <input class="form-check-input" type="checkbox" name="deduct_autopay" id="orgInvAutopay" {{ 'checked' if billing_overview.account.autopay_enabled else '' }}>
+                  <label class="form-check-label small" for="orgInvAutopay">Deduct via Autopay</label>
+                </div>
+                <div class="form-check">
+                  <input class="form-check-input" type="checkbox" name="send_email" id="orgInvEmail" checked>
+                  <label class="form-check-label small" for="orgInvEmail">Email Owner PDF</label>
+                </div>
+              </div>
+              <button type="submit" class="btn btn-sm btn-success">Generate &amp; Send Invoice</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <h6 class="fw-bold mb-2">Invoices Issued to {{ org.name }}</h6>
+    <div class="table-responsive mb-4">
+      <table class="table table-sm table-hover align-middle mb-0 small">
+        <thead class="table-light">
+          <tr><th>Invoice #</th><th>Period</th><th>Rent</th><th>Messaging</th><th>Features</th><th>Total</th><th>Paid</th><th>Due</th><th>Deadline</th><th>Status</th><th>Emailed To</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {% for inv in billing_overview.invoices %}
+          <tr>
+            <td><code>{{ inv.invoice_number }}</code></td>
+            <td>{{ inv.billing_period }}</td>
+            <td>₹{{ "%.2f"|format(inv.monthly_rent_amount) }}</td>
+            <td>₹{{ "%.2f"|format(inv.messaging_amount) }} ({{ inv.messaging_units }})</td>
+            <td>₹{{ "%.2f"|format(inv.feature_usage_amount) }}</td>
+            <td class="fw-bold">₹{{ "%.2f"|format(inv.total_amount) }}</td>
+            <td class="text-success">₹{{ "%.2f"|format(inv.paid_amount) }}</td>
+            <td class="{{ 'text-danger fw-bold' if inv.due_amount > 0 else 'text-muted' }}">₹{{ "%.2f"|format(inv.due_amount) }}</td>
+            <td>{{ inv.due_date.strftime('%Y-%m-%d') if inv.due_date else '—' }}</td>
+            <td><span class="badge bg-{{ 'success' if inv.status in ('autopaid', 'paid') else ('warning text-dark' if inv.status == 'pending' else 'danger') }}">{{ inv.status }}</span></td>
+            <td>{{ inv.emailed_to or 'Not sent' }}</td>
+            <td>
+              <div class="d-flex flex-wrap gap-1">
+                <a href="{{ url_for('platform.platform_billing_invoice_pdf', invoice_id=inv.id) }}" class="btn btn-sm btn-outline-secondary">PDF</a>
+                {% if inv.status in ('pending', 'partial', 'overdue') %}
+                  <form method="POST" action="{{ url_for('platform.platform_billing_collect_invoice', invoice_id=inv.id) }}" class="d-inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <input type="hidden" name="next" value="org_detail"/>
+                    <input type="hidden" name="via_autopay" value="1"/>
+                    <button type="submit" class="btn btn-sm btn-outline-success">Autopay Collect</button>
+                  </form>
+                {% endif %}
+                <form method="POST" action="{{ url_for('platform.platform_billing_email_invoice', invoice_id=inv.id) }}" class="d-inline">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <input type="hidden" name="next" value="org_detail"/>
+                  <button type="submit" class="btn btn-sm btn-outline-primary">Email</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="12" class="text-center py-3 text-muted">No invoices issued for this tenant yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <h6 class="fw-bold mb-2">Payments &amp; Transactions (Platform &harr; {{ org.name }})</h6>
+    <div class="table-responsive">
+      <table class="table table-sm table-hover align-middle mb-0 small">
+        <thead class="table-light">
+          <tr><th>Time</th><th>Invoice #</th><th>Type</th><th>Method</th><th>Amount</th><th>Status</th><th>Reference</th><th>Description</th></tr>
+        </thead>
+        <tbody>
+          {% for txn in billing_overview.transactions %}
+          <tr>
+            <td class="text-muted">{{ txn.created_at.strftime('%Y-%m-%d %H:%M') if txn.created_at else '' }}</td>
+            <td><code>{{ txn.invoice.invoice_number if txn.invoice else '—' }}</code></td>
+            <td><code>{{ txn.transaction_type }}</code></td>
+            <td class="text-uppercase">{{ txn.payment_method }}</td>
+            <td class="fw-semibold">₹{{ "%.2f"|format(txn.amount) }}</td>
+            <td><span class="badge bg-{{ 'success' if txn.status == 'success' else ('warning text-dark' if txn.status == 'pending' else 'danger') }}">{{ txn.status }}</span></td>
+            <td><code>{{ txn.reference_id or '—' }}</code></td>
+            <td>{{ txn.description }}</td>
+          </tr>
+          {% else %}
+          <tr><td colspan="8" class="text-center py-3 text-muted">No billing transactions recorded yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
 <script>
 document.addEventListener('DOMContentLoaded', function() {
   const tierConfig = {

@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Platform Billing Invoice - {{ invoice.invoice_number }}</title>
+  <style>
+    @page { size: A4; margin: 18mm; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #1e293b; font-size: 12px; line-height: 1.5; }
+    .header { border-bottom: 2px solid #4f46e5; padding-bottom: 12px; margin-bottom: 18px; }
+    .brand { font-size: 20px; font-weight: bold; color: #312e81; }
+    .inv-title { font-size: 18px; font-weight: bold; text-align: right; color: #0f172a; }
+    .meta-table, .items-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+    .meta-table td { vertical-align: top; padding: 3px 0; }
+    .items-table th { background: #f1f5f9; border: 1px solid #cbd5e1; padding: 8px; text-align: left; }
+    .items-table td { border: 1px solid #cbd5e1; padding: 8px; }
+    .num { text-align: right; }
+    .totals { width: 48%; margin-left: auto; border-collapse: collapse; }
+    .totals td { padding: 5px 8px; }
+    .totals .grand { font-weight: bold; font-size: 14px; border-top: 2px solid #4f46e5; border-bottom: 2px solid #4f46e5; color: #312e81; }
+    .badge-paid { display: inline-block; padding: 3px 8px; background: #dcfce7; color: #166534; font-weight: bold; border-radius: 4px; }
+    .badge-due { display: inline-block; padding: 3px 8px; background: #fef3c7; color: #92400e; font-weight: bold; border-radius: 4px; }
+    .footer { margin-top: 28px; border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 10px; color: #64748b; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <table class="meta-table">
+      <tr>
+        <td>
+          <div class="brand">TMA Multi-Tenant SaaS Platform</div>
+          <div>Platform Operator Billing &amp; Usage Control Plane</div>
+        </td>
+        <td class="inv-title">
+          PLATFORM TAX INVOICE<br>
+          <span style="font-size: 13px; color: #475569;">{{ invoice.invoice_number }}</span>
+        </td>
+      </tr>
+    </table>
+  </div>
+
+  <table class="meta-table">
+    <tr>
+      <td style="width: 55%;">
+        <strong>Billed To Tenant:</strong> {{ org.name }}<br>
+        <strong>Tenant Owner Email:</strong> {{ recipient_email or '—' }}<br>
+        <strong>Subscription Tier:</strong> {{ (org.subscription_tier or 'enterprise')|upper }}<br>
+        <strong>Billing Mode:</strong> {{ invoice.billing_mode|upper }}
+        {% if org.gst_number %}<br><strong>Tenant GSTIN:</strong> {{ org.gst_number }}{% endif %}
+      </td>
+      <td style="width: 45%; text-align: right;">
+        <strong>Billing Period:</strong> {{ invoice.billing_period }}<br>
+        <strong>Issued Date:</strong> {{ issued_date }}<br>
+        <strong>Payment Deadline:</strong> {{ invoice.due_date.strftime('%d %b %Y') if invoice.due_date else '—' }}<br>
+        <strong>Status:</strong>
+        {% if invoice.status in ('autopaid', 'paid') %}
+          <span class="badge-paid">{{ 'AUTOPAY DEDUCTED' if invoice.autopay_deducted else 'PAID' }}</span>
+        {% else %}
+          <span class="badge-due">{{ invoice.status|upper }}</span>
+        {% endif %}
+      </td>
+    </tr>
+  </table>
+
+  <table class="items-table">
+    <thead>
+      <tr>
+        <th>Charge Description</th>
+        <th class="num">Units / Details</th>
+        <th class="num">Amount (INR)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Monthly Fixed Platform Rental</strong> ({{ (org.subscription_tier or 'enterprise')|title }} Tier)</td>
+        <td class="num">1 month</td>
+        <td class="num">₹{{ "%.2f"|format(invoice.monthly_rent_amount) }}</td>
+      </tr>
+      <tr>
+        <td>
+          <strong>Outbound Messaging Usage</strong>
+          {% if breakdown.get('by_channel') %}
+            <div style="font-size: 11px; color: #475569; margin-top: 4px;">
+              {% for ch_name, vals in breakdown.get('by_channel', {}).items() %}
+                {{ ch_name|upper }}: {{ vals.units }} units (₹{{ vals.cost }}){% if not loop.last %} &bull; {% endif %}
+              {% endfor %}
+            </div>
+          {% endif %}
+        </td>
+        <td class="num">{{ invoice.messaging_units }} messages</td>
+        <td class="num">₹{{ "%.2f"|format(invoice.messaging_amount) }}</td>
+      </tr>
+      <tr>
+        <td>
+          <strong>Other Platform Feature Usage Charges</strong>
+          {% if breakdown.get('enabled_features') %}
+            <div style="font-size: 11px; color: #475569; margin-top: 4px;">
+              Active features: {{ breakdown.get('enabled_features')|join(', ') }}
+            </div>
+          {% endif %}
+        </td>
+        <td class="num">{{ breakdown.get('feature_note', 'Monthly add-ons') }}</td>
+        <td class="num">₹{{ "%.2f"|format(invoice.feature_usage_amount) }}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <table class="totals">
+    <tr>
+      <td>Subtotal</td>
+      <td class="num">₹{{ "%.2f"|format(invoice.subtotal_amount) }}</td>
+    </tr>
+    <tr>
+      <td>GST ({{ breakdown.get('gst_rate_pct', '18.00') }}%)</td>
+      <td class="num">₹{{ "%.2f"|format(invoice.gst_amount) }}</td>
+    </tr>
+    <tr class="grand">
+      <td>Total Billed Amount</td>
+      <td class="num">₹{{ "%.2f"|format(invoice.total_amount) }}</td>
+    </tr>
+    <tr>
+      <td>{{ 'Autopay Deducted' if invoice.autopay_deducted else 'Paid Amount' }}</td>
+      <td class="num">₹{{ "%.2f"|format(invoice.paid_amount) }}</td>
+    </tr>
+    <tr>
+      <td><strong>Balance Due</strong></td>
+      <td class="num"><strong>₹{{ "%.2f"|format(invoice.due_amount) }}</strong></td>
+    </tr>
+  </table>
+
+  {% if invoice.notes %}
+    <p style="margin-top: 16px;"><strong>Notes:</strong> {{ invoice.notes }}</p>
+  {% endif %}
+
+  <div class="footer">
+    Generated by TMA Platform Control Plane. Please contact platform billing support if you have questions about this statement.
+  </div>
+</body>
+</html>

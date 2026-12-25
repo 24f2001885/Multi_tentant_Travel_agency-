@@ -118,3 +118,84 @@ def test_admin_platform_billing_and_monitoring_telemetry(
     mon_resp = client_platform.get("/platform/monitoring")
     assert mon_resp.status_code == 200
     assert b"Per-Route Latency" in mon_resp.data
+
+
+def test_platform_billing_invoices_org_detail_and_tenant_pdf_isolation(
+    app, org_a, org_b, make_user, client_a, client_b, client_platform, platform_admin
+):
+    from app.models.billing import PlatformTenantInvoice
+
+    with app.app_context(), tenant_context(org_a.id):
+        admin_a = make_user(org_a, role="admin", email="owner_a_inv@example.com")
+        db.session.get(Organization, org_a.id).tenant_admin_user_id = admin_a.id
+        admin_a_id = admin_a.id
+        db.session.commit()
+    with app.app_context(), tenant_context(org_b.id):
+        admin_b = make_user(org_b, role="admin", email="owner_b_inv@example.com")
+        db.session.get(Organization, org_b.id).tenant_admin_user_id = admin_b.id
+        admin_b_id = admin_b.id
+        db.session.commit()
+
+    client_platform.post(
+        "/platform/login",
+        data={"email": platform_admin.email, "password": "change-me-platform-password"},
+        follow_redirects=False,
+    )
+
+    billing_get = client_platform.get("/platform/billing")
+    assert billing_get.status_code == 200
+    assert b"How Billing Mode, Quota &amp; Monthly Units Work" in billing_get.data
+
+    upd_resp = client_platform.post(
+        f"/platform/billing/{org_a.id}/update",
+        data={
+            "billing_mode": "plan",
+            "monthly_rent": "1999.00",
+            "feature_usage_charge": "300.00",
+            "credit_balance": "0.00",
+            "monthly_quota_units": "20000",
+            "payment_due_day": "10",
+            "autopay_enabled": "on",
+            "autopay_reference": "mandate_live_001",
+            "next": "org_detail",
+        },
+        follow_redirects=True,
+    )
+    assert upd_resp.status_code == 200
+    assert b"Tenant Billing, Monthly Rent, Autopay" in upd_resp.data
+
+    with patch("app.services.notification_service._send_email_adapter", return_value=("sent", "smtp_inv_ok")):
+        gen_resp = client_platform.post(
+            f"/platform/billing/{org_a.id}/generate-invoice",
+            data={
+                "monthly_rent": "1999.00",
+                "feature_usage_charge": "300.00",
+                "gst_rate_pct": "18.00",
+                "deduct_autopay": "on",
+                "send_email": "on",
+                "next": "org_detail",
+            },
+            follow_redirects=True,
+        )
+    assert gen_resp.status_code == 200
+    assert b"owner_a_inv@example.com" in gen_resp.data
+    assert b"autopay_deduction" in gen_resp.data
+
+    with app.app_context(), tenant_context(org_a.id):
+        inv = PlatformTenantInvoice.query.filter_by(organization_id=org_a.id).first()
+        assert inv is not None
+        inv_id = inv.id
+
+    with client_a.session_transaction() as sess:
+        sess["_user_id"] = str(admin_a_id)
+    admin_billing = client_a.get("/admin/billing")
+    assert admin_billing.status_code == 200
+    assert inv.invoice_number.encode("utf-8") in admin_billing.data
+
+    pdf_a = client_a.get(f"/admin/billing/invoices/{inv_id}/pdf")
+    assert pdf_a.status_code == 200
+    assert pdf_a.mimetype == "application/pdf"
+
+    with client_b.session_transaction() as sess:
+        sess["_user_id"] = str(admin_b_id)
+    assert client_b.get(f"/admin/billing/invoices/{inv_id}/pdf").status_code == 404

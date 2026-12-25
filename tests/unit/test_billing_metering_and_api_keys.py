@@ -75,3 +75,76 @@ def test_api_key_creation_scope_and_sliding_rate_limit(app, org_a):
         with pytest.raises(billing_service.ApiKeyAuthError) as exc_rl:
             billing_service.authenticate_api_key(raw_key, required_scope="messages:send")
         assert exc_rl.value.status_code == 429
+
+
+def test_platform_tenant_invoice_generation_autopay_and_due_collection(app, org_a, make_user):
+    with app.app_context(), tenant_context(org_a.id):
+        owner = make_user(org_a, role="admin", email="owner_billing@example.com")
+        org_a.tenant_admin_user_id = owner.id
+        billing_service.set_channel_price(channel="email", unit_cost=Decimal("0.2500"))
+        billing_service.update_tenant_billing_settings(
+            org_a.id,
+            billing_mode="plan",
+            monthly_rent=Decimal("1500.00"),
+            feature_usage_charge=Decimal("250.00"),
+            monthly_quota_units=5000,
+            autopay_enabled=True,
+            autopay_reference="mandate_a_01",
+            payment_due_day=7,
+        )
+        billing_service.record_usage_event(
+            org_id=org_a.id,
+            channel="email",
+            category="booking",
+            dispatch_category="transactional",
+            units=4,
+        )
+        db.session.commit()
+
+        # 1. Autopay invoice deduction + email to tenant owner
+        with patch("app.services.notification_service._send_email_adapter", return_value=("sent", "msg_inv_1")) as mock_mail:
+            inv_auto = billing_service.generate_platform_tenant_invoice(
+                org_id=org_a.id,
+                gst_rate_pct=Decimal("18.00"),
+                deduct_autopay=True,
+                send_email=True,
+                notes="Dec rent + email usage + custom domain",
+            )
+            db.session.commit()
+            mock_mail.assert_called_once()
+            assert mock_mail.call_args.kwargs["recipient"] == "owner_billing@example.com"
+            assert len(mock_mail.call_args.kwargs["attachments"]) == 1
+
+        # 1500 + 1.00 (4*0.25) + 250 = 1751.00 + 18% GST (315.18) = 2066.18
+        assert inv_auto.status == "autopaid"
+        assert inv_auto.autopay_deducted is True
+        assert inv_auto.messaging_units == 4
+        assert Decimal(str(inv_auto.messaging_amount)) == Decimal("1.00")
+        assert Decimal(str(inv_auto.total_amount)) == Decimal("2066.18")
+        assert Decimal(str(inv_auto.due_amount)) == Decimal("0.00")
+        assert inv_auto.emailed_to == "owner_billing@example.com"
+
+        # 2. Pending due invoice then manual/autopay collection
+        inv_due = billing_service.generate_platform_tenant_invoice(
+            org_id=org_a.id,
+            monthly_rent=Decimal("1000.00"),
+            feature_usage_charge=Decimal("0.00"),
+            gst_rate_pct=Decimal("0.00"),
+            deduct_autopay=False,
+            send_email=False,
+        )
+        db.session.commit()
+        assert inv_due.status == "pending"
+        assert Decimal(str(inv_due.due_amount)) == Decimal("1001.00")
+
+        ov_before = billing_service.get_tenant_billing_overview(org_a.id)
+        assert ov_before["autopay_collected_total"] == Decimal("2066.18")
+        assert ov_before["total_due"] == Decimal("1001.00")
+
+        billing_service.collect_invoice_payment(inv_due.id, via_autopay=True)
+        db.session.commit()
+
+        ov_after = billing_service.get_tenant_billing_overview(org_a.id)
+        assert ov_after["total_due"] == Decimal("0.00")
+        assert ov_after["autopay_collected_total"] == Decimal("3067.18")
+        assert len(ov_after["transactions"]) >= 3

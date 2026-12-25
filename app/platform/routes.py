@@ -186,12 +186,19 @@ def organization_new() -> Any:
 @platform_admin_required
 def organization_detail(id: uuid.UUID) -> Any:
     """Detailed view of an organization, domains, and controls."""
+    from datetime import date
+    from app.services import billing_service
+
     admin = current_platform_admin()
     with tenant_bypass():
         org = db.session.get(Organization, id)
         if not org:
             abort(404)
+        if billing_service.ensure_default_channel_pricing() > 0:
+            db.session.commit()
         domains = Domain.query.filter_by(organization_id=org.id).order_by(Domain.is_primary.desc()).all()
+        billing_overview = billing_service.get_tenant_billing_overview(org.id)
+        db.session.commit()
 
     domain_form = CustomDomainForm()
     payout_form = OrganizationPayoutForm(
@@ -208,6 +215,9 @@ def organization_detail(id: uuid.UUID) -> Any:
         payout_form=payout_form,
         subscription_tiers=SUBSCRIPTION_TIERS,
         available_features=AVAILABLE_TENANT_FEATURES,
+        billing_overview=billing_overview,
+        billing_mode_descriptions=billing_service.BILLING_MODE_DESCRIPTIONS,
+        today_str=date.today().isoformat(),
     )
 
 
@@ -750,16 +760,49 @@ def platform_messages() -> Any:
 @platform_root_bp.route("/billing", methods=["GET"])
 @platform_admin_required
 def platform_billing() -> Any:
-    """Cross-tenant billing statements, channel pricing table, and quota governance."""
-    from app.models.billing import ChannelPricing
+    """Cross-tenant billing statements, channel pricing table, quota governance, and platform-to-tenant invoices."""
+    from datetime import date
+    from app.models.billing import ChannelPricing, PlatformBillingTransaction, PlatformTenantInvoice
     from app.services import billing_service
 
     admin = current_platform_admin()
+    raw_org_id = (request.args.get("org_id") or "").strip()
+    selected_org_id: Optional[uuid.UUID] = None
+    if raw_org_id:
+        try:
+            selected_org_id = uuid.UUID(raw_org_id)
+        except (ValueError, TypeError):
+            selected_org_id = None
+
     with tenant_bypass():
+        if billing_service.ensure_default_channel_pricing() > 0:
+            db.session.commit()
         prices = ChannelPricing.query.filter_by(is_active=True).order_by(ChannelPricing.channel.asc()).all()
         orgs = Organization.query.order_by(Organization.name.asc()).all()
-        statements = [{"org": o, "statement": billing_service.get_monthly_statement(o.id)} for o in orgs]
-    return render_template("platform/billing.html", admin=admin, prices=prices, statements=statements)
+        overviews = [billing_service.get_tenant_billing_overview(o.id) for o in orgs]
+        db.session.commit()
+
+        inv_q = PlatformTenantInvoice.query
+        txn_q = PlatformBillingTransaction.query
+        if selected_org_id is not None:
+            inv_q = inv_q.filter_by(organization_id=selected_org_id)
+            txn_q = txn_q.filter_by(organization_id=selected_org_id)
+        all_invoices = inv_q.order_by(PlatformTenantInvoice.created_at.desc()).limit(100).all()
+        all_transactions = txn_q.order_by(PlatformBillingTransaction.created_at.desc()).limit(100).all()
+
+    return render_template(
+        "platform/billing.html",
+        admin=admin,
+        prices=prices,
+        overviews=overviews,
+        statements=overviews,
+        all_invoices=all_invoices,
+        all_transactions=all_transactions,
+        orgs=orgs,
+        selected_org_id=str(selected_org_id) if selected_org_id else "",
+        billing_mode_descriptions=billing_service.BILLING_MODE_DESCRIPTIONS,
+        today_str=date.today().isoformat(),
+    )
 
 
 @platform_bp.route("/billing/pricing", methods=["POST"])
@@ -797,29 +840,180 @@ def platform_billing_account_update(org_id: uuid.UUID) -> Any:
     from app.services import billing_service
 
     admin = current_platform_admin()
+    next_target = (request.form.get("next") or "").strip()
     with tenant_bypass():
         org = db.get_or_404(Organization, org_id)
-        acct = billing_service.get_or_create_billing_account(org.id)
-        mode = request.form.get("billing_mode", "postpaid").strip()
-        if mode in ("plan", "prepaid", "postpaid"):
-            acct.billing_mode = mode
         try:
-            acct.credit_balance = Decimal(request.form.get("credit_balance", "0").strip())
-            acct.monthly_quota_units = max(0, int(request.form.get("monthly_quota_units", "10000")))
-        except (ValueError, InvalidOperation):
-            flash("Invalid numeric value for credits or quota.", "danger")
+            acct = billing_service.update_tenant_billing_settings(
+                org.id,
+                billing_mode=request.form.get("billing_mode", "postpaid").strip(),
+                credit_balance=Decimal(request.form.get("credit_balance", "0").strip() or "0"),
+                monthly_quota_units=int(request.form.get("monthly_quota_units", "10000").strip() or "10000"),
+                monthly_rent=Decimal(request.form.get("monthly_rent", "0").strip() or "0"),
+                feature_usage_charge=Decimal(request.form.get("feature_usage_charge", "0").strip() or "0"),
+                autopay_enabled=request.form.get("autopay_enabled") in ("on", "true", "1", "yes"),
+                autopay_reference=request.form.get("autopay_reference", ""),
+                payment_due_day=int(request.form.get("payment_due_day", "5").strip() or "5"),
+            )
+        except (ValueError, InvalidOperation) as exc:
+            db.session.rollback()
+            flash(f"Invalid billing value: {exc}", "danger")
+            if next_target == "org_detail":
+                return redirect(url_for("platform.organization_detail", id=org.id))
             return redirect(url_for("platform.platform_billing"))
 
         db.session.add(
             PlatformAccessLog(
                 platform_admin_id=admin.id,
                 organization_id=org.id,
-                action=f"billing.updated:{acct.billing_mode}:{acct.monthly_quota_units}"[:100],
+                action=f"billing.updated:{acct.billing_mode}:{acct.monthly_rent}:{acct.monthly_quota_units}"[:100],
             )
         )
         db.session.commit()
     flash(f"Updated billing settings for '{org.name}'.", "success")
+    if next_target == "org_detail":
+        return redirect(url_for("platform.organization_detail", id=org.id))
     return redirect(url_for("platform.platform_billing"))
+
+
+@platform_bp.route("/billing/<uuid:org_id>/generate-invoice", methods=["POST"])
+@platform_admin_required
+def platform_billing_generate_invoice(org_id: uuid.UUID) -> Any:
+    from datetime import date
+    from decimal import Decimal, InvalidOperation
+    from app.models.platform_access_log import PlatformAccessLog
+    from app.services import billing_service
+
+    admin = current_platform_admin()
+    next_target = (request.form.get("next") or "").strip()
+    with tenant_bypass():
+        org = db.get_or_404(Organization, org_id)
+        try:
+            rent_raw = request.form.get("monthly_rent", "").strip()
+            feat_raw = request.form.get("feature_usage_charge", "").strip()
+            gst_raw = request.form.get("gst_rate_pct", "18").strip()
+            due_raw = request.form.get("due_date", "").strip()
+            deduct_autopay = request.form.get("deduct_autopay") in ("on", "true", "1", "yes")
+            send_email = request.form.get("send_email", "on") in ("on", "true", "1", "yes")
+            notes = request.form.get("notes", "").strip() or None
+
+            inv = billing_service.generate_platform_tenant_invoice(
+                org_id=org.id,
+                monthly_rent=Decimal(rent_raw) if rent_raw else None,
+                feature_usage_charge=Decimal(feat_raw) if feat_raw else None,
+                gst_rate_pct=Decimal(gst_raw or "18"),
+                due_date=date.fromisoformat(due_raw) if due_raw else None,
+                deduct_autopay=deduct_autopay,
+                send_email=send_email,
+                notes=notes,
+                admin_id=admin.id,
+            )
+            db.session.add(
+                PlatformAccessLog(
+                    platform_admin_id=admin.id,
+                    organization_id=org.id,
+                    action=f"billing.invoice:{inv.invoice_number}:{inv.status}"[:100],
+                )
+            )
+            db.session.commit()
+            email_note = (
+                f" Emailed to {inv.emailed_to}." if inv.emailed_to else " (No tenant owner email sent.)"
+            )
+            flash(
+                f"Generated invoice {inv.invoice_number} (₹{inv.total_amount}, status: {inv.status}).{email_note}",
+                "success",
+            )
+        except (ValueError, InvalidOperation) as exc:
+            db.session.rollback()
+            flash(f"Could not generate invoice: {exc}", "danger")
+    if next_target == "org_detail":
+        return redirect(url_for("platform.organization_detail", id=org_id))
+    return redirect(url_for("platform.platform_billing"))
+
+
+@platform_bp.route("/billing/invoices/<uuid:invoice_id>/collect", methods=["POST"])
+@platform_admin_required
+def platform_billing_collect_invoice(invoice_id: uuid.UUID) -> Any:
+    from app.models.platform_access_log import PlatformAccessLog
+    from app.services import billing_service
+
+    admin = current_platform_admin()
+    next_target = (request.form.get("next") or "").strip()
+    via_autopay = request.form.get("via_autopay") in ("on", "true", "1", "yes")
+    ref_id = request.form.get("reference_id", "").strip() or None
+    org_id = None
+    with tenant_bypass():
+        try:
+            inv = billing_service.collect_invoice_payment(
+                invoice_id,
+                via_autopay=via_autopay,
+                reference_id=ref_id,
+            )
+            org_id = inv.organization_id
+            db.session.add(
+                PlatformAccessLog(
+                    platform_admin_id=admin.id,
+                    organization_id=inv.organization_id,
+                    action=f"billing.collect:{inv.invoice_number}:{inv.status}"[:100],
+                )
+            )
+            db.session.commit()
+            flash(f"Recorded payment for {inv.invoice_number} (status: {inv.status}).", "success")
+        except ValueError as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+    if next_target == "org_detail" and org_id is not None:
+        return redirect(url_for("platform.organization_detail", id=org_id))
+    return redirect(url_for("platform.platform_billing"))
+
+
+@platform_bp.route("/billing/invoices/<uuid:invoice_id>/email", methods=["POST"])
+@platform_admin_required
+def platform_billing_email_invoice(invoice_id: uuid.UUID) -> Any:
+    from app.models.billing import PlatformTenantInvoice
+    from app.services import billing_service
+
+    next_target = (request.form.get("next") or "").strip()
+    org_id = None
+    with tenant_bypass():
+        inv = db.get_or_404(PlatformTenantInvoice, invoice_id)
+        org_id = inv.organization_id
+        sent = billing_service.send_platform_tenant_invoice_email(inv)
+        db.session.commit()
+        if sent:
+            flash(f"Emailed invoice {inv.invoice_number} to {inv.emailed_to}.", "success")
+        else:
+            flash("Could not send invoice email (missing tenant owner email or mail error).", "warning")
+    if next_target == "org_detail" and org_id is not None:
+        return redirect(url_for("platform.organization_detail", id=org_id))
+    return redirect(url_for("platform.platform_billing"))
+
+
+@platform_bp.route("/billing/invoices/<uuid:invoice_id>/pdf", methods=["GET"])
+@platform_admin_required
+def platform_billing_invoice_pdf(invoice_id: uuid.UUID) -> Any:
+    import os
+    from flask import Response
+    from app.models.billing import PlatformTenantInvoice
+    from app.services import billing_service
+
+    with tenant_bypass():
+        inv = db.get_or_404(PlatformTenantInvoice, invoice_id)
+        org = db.get_or_404(Organization, inv.organization_id)
+        pdf_bytes = None
+        if inv.pdf_path:
+            abs_p = inv.pdf_path if os.path.isabs(inv.pdf_path) else os.path.join(os.getcwd(), inv.pdf_path)
+            if os.path.exists(abs_p):
+                with open(abs_p, "rb") as fh:
+                    pdf_bytes = fh.read()
+        if pdf_bytes is None:
+            pdf_bytes = billing_service.render_platform_invoice_pdf(inv, org)
+            db.session.commit()
+    return Response(
+        pdf_bytes,
+        mimetype="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{inv.invoice_number}.pdf"'},
+    )
 
 
 @platform_bp.route("/itinerary-templates", methods=["GET"])

@@ -37,6 +37,8 @@ from app.models.message_log import MessageLog, SavedTestRecipient
 from app.models.billing import (
     ChannelPricing,
     DailyUsageRollup,
+    PlatformBillingTransaction,
+    PlatformTenantInvoice,
     TenantApiKey,
     TenantBillingAccount,
     UsageEvent,
@@ -94,6 +96,8 @@ __all__ = [
     "TenantApiKey",
     "UsageEvent",
     "DailyUsageRollup",
+    "PlatformTenantInvoice",
+    "PlatformBillingTransaction",
     "TrekDeparture",
     "ItineraryTemplate",
     "TemplatePurchase",
