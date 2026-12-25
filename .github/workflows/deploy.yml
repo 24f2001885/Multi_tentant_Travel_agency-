@@ -89,8 +89,8 @@ jobs:
             echo "=== [2/5] Pulling Latest Changes from GitHub ==="
             git fetch origin
             CURRENT_BRANCH="${{ github.ref_name }}"
-            git checkout $CURRENT_BRANCH || git checkout master || git checkout main
-            git reset --hard origin/$CURRENT_BRANCH || git reset --hard origin/master
+            git checkout -B "$CURRENT_BRANCH" "origin/$CURRENT_BRANCH" || git checkout -B master origin/master
+            git reset --hard "origin/$CURRENT_BRANCH" || git reset --hard origin/master
 
             echo "=== [3/5] Setting up Production Environment & Launching Containers ==="
             if [ ! -f .env.production ]; then
@@ -102,35 +102,7 @@ jobs:
 
             if [ -f .env.updates ]; then
               echo "=== Merging GitHub Secrets into .env.production ==="
-              python3 -c "
-import os
-updates = {}
-if os.path.exists('.env.updates'):
-    with open('.env.updates') as f:
-        for line in f:
-            if '=' in line:
-                k, v = line.strip().split('=', 1)
-                if v: updates[k] = v
-    if os.path.exists('.env.production'):
-        with open('.env.production') as f:
-            lines = f.readlines()
-        new_lines = []
-        seen = set()
-        for line in lines:
-            if '=' in line and not line.strip().startswith('#'):
-                k = line.split('=', 1)[0].strip()
-                if k in updates:
-                    new_lines.append(f'{k}={updates[k]}\n')
-                    seen.add(k)
-                    continue
-            new_lines.append(line)
-        for k, v in updates.items():
-            if k not in seen:
-                new_lines.append(f'{k}={v}\n')
-        with open('.env.production', 'w') as f:
-            f.writelines(new_lines)
-    os.remove('.env.updates')
-"
+              python3 scripts/merge_prod_env.py .env.production .env.updates
             fi
 
             docker compose -f docker-compose.prod.yml up -d --build
