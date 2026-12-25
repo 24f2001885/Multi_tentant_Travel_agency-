@@ -6,6 +6,7 @@ import pytest
 
 from app.extensions import db
 from app.models.billing import DailyUsageRollup, TenantBillingAccount, UsageEvent
+from app.models.organization import Organization
 from app.services import auth_service, billing_service, notification_service
 from app.tenancy.scoping import tenant_context
 
@@ -148,3 +149,51 @@ def test_platform_tenant_invoice_generation_autopay_and_due_collection(app, org_
         assert ov_after["total_due"] == Decimal("0.00")
         assert ov_after["autopay_collected_total"] == Decimal("3067.18")
         assert len(ov_after["transactions"]) >= 3
+
+
+def test_db_driven_plan_configs_and_settings_increase_decrease(app, org_a, org_b):
+    from app.services import platform_config_service
+
+    with app.app_context(), tenant_context(org_a.id):
+        # Increase enterprise plan rent & quota in DB
+        platform_config_service.update_plan_config(
+            "enterprise",
+            monthly_rent=Decimal("7999.00"),
+            default_monthly_quota_units=75000,
+        )
+        db.session.commit()
+
+        acct_a = billing_service.get_or_create_billing_account(org_a.id)
+        assert Decimal(str(acct_a.monthly_rent)) == Decimal("7999.00")
+        assert acct_a.monthly_quota_units == 75000
+
+        # Decrease tenant's monthly_rent to 0.00 directly in DB -> must stay 0.00
+        acct_a.monthly_rent = Decimal("0.00")
+        db.session.commit()
+        assert billing_service.get_effective_monthly_rent(org_a, acct_a) == Decimal("0.00")
+
+        # Decrease platform GST setting in DB to 5.00% -> invoice uses DB GST automatically
+        platform_config_service.set_platform_setting("platform_gst_rate_pct", "5.00")
+        db.session.commit()
+        inv = billing_service.generate_platform_tenant_invoice(
+            org_id=org_a.id,
+            monthly_rent=Decimal("1000.00"),
+            feature_usage_charge=Decimal("0.00"),
+            deduct_autopay=False,
+            send_email=False,
+        )
+        assert Decimal(str(inv.gst_amount)) == Decimal("50.00")
+        assert Decimal(str(inv.total_amount)) == Decimal("1050.00")
+
+    with app.app_context(), tenant_context(org_b.id):
+        # Decrease starter plan rent & quota in DB
+        db.session.get(Organization, org_b.id).subscription_tier = "starter"
+        platform_config_service.update_plan_config(
+            "starter",
+            monthly_rent=Decimal("499.00"),
+            default_monthly_quota_units=1000,
+        )
+        db.session.commit()
+        acct_b = billing_service.get_or_create_billing_account(org_b.id)
+        assert Decimal(str(acct_b.monthly_rent)) == Decimal("499.00")
+        assert acct_b.monthly_quota_units == 1000

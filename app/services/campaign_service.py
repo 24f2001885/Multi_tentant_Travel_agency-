@@ -66,8 +66,9 @@ def save_campaign_poster(file_obj, org_id: int) -> str:
     import io
     import os
     from PIL import Image
+    from app.services import platform_config_service
 
-    max_mb = 25.0
+    max_mb = float(max(1, platform_config_service.get_setting_int("max_campaign_poster_mb", 25)))
     max_bytes = int(max_mb * 1024 * 1024)
     data = file_obj.read()
     if len(data) > max_bytes:

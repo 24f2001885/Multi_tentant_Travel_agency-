@@ -76,22 +76,27 @@ def clear_rate_limit_cache() -> None:
 
 
 def get_or_create_billing_account(org_id: uuid.UUID) -> TenantBillingAccount:
-    """Fetches or auto-provisions a billing account for an organization with tier-based default rent."""
+    """Fetches or auto-provisions a billing account from DB plan configs and platform settings."""
+    from app.services import platform_config_service
+
     acct = TenantBillingAccount.query.filter_by(organization_id=org_id).first()
     if acct is None:
         org = db.session.get(Organization, org_id)
         tier = (getattr(org, "subscription_tier", None) or "enterprise").strip().lower()
-        default_rent = TIER_MONTHLY_RENT.get(tier, Decimal("4999.00"))
+        default_rent = platform_config_service.get_tier_monthly_rent(tier)
+        default_quota = platform_config_service.get_tier_default_quota(tier)
+        due_day = platform_config_service.get_setting_int("default_payment_due_day", 5)
+        alert_pct = platform_config_service.get_setting_int("default_alert_threshold_pct", 80)
         acct = TenantBillingAccount(
             organization_id=org_id,
             billing_mode="postpaid",
             credit_balance=Decimal("0.0000"),
-            monthly_quota_units=10000,
+            monthly_quota_units=default_quota,
             monthly_rent=default_rent,
             feature_usage_charge=Decimal("0.00"),
             autopay_enabled=False,
-            payment_due_day=5,
-            alert_threshold_pct=80,
+            payment_due_day=due_day,
+            alert_threshold_pct=alert_pct,
         )
         db.session.add(acct)
         db.session.flush()
@@ -112,12 +117,8 @@ def ensure_default_channel_pricing() -> int:
 
 
 def get_effective_monthly_rent(org: Optional[Organization], acct: TenantBillingAccount) -> Decimal:
-    """Returns configured monthly_rent or tier default if monthly_rent is still unset (0.00)."""
-    configured = Decimal(str(acct.monthly_rent or 0))
-    if configured > Decimal("0"):
-        return configured.quantize(Decimal("0.01"))
-    tier = (getattr(org, "subscription_tier", None) or "enterprise").strip().lower()
-    return TIER_MONTHLY_RENT.get(tier, Decimal("4999.00")).quantize(Decimal("0.01"))
+    """Returns the tenant's configured DB monthly_rent directly (including 0.00 if reduced to zero)."""
+    return Decimal(str(acct.monthly_rent if acct.monthly_rent is not None else 0)).quantize(Decimal("0.01"))
 
 
 def get_unit_cost(channel: str, dispatch_category: str = "transactional") -> Decimal:
@@ -663,7 +664,7 @@ def generate_platform_tenant_invoice(
     month: Optional[int] = None,
     monthly_rent: Optional[Decimal] = None,
     feature_usage_charge: Optional[Decimal] = None,
-    gst_rate_pct: Decimal = Decimal("18.00"),
+    gst_rate_pct: Optional[Decimal] = None,
     due_date: Optional[date] = None,
     deduct_autopay: bool = False,
     send_email: bool = True,
@@ -674,6 +675,8 @@ def generate_platform_tenant_invoice(
     Generates a Platform-to-Tenant invoice combining monthly fixed rent, messaging usage worth,
     and other feature usage charges, optionally deducting via Autopay and emailing the tenant owner.
     """
+    from app.services import platform_config_service
+
     org = db.session.get(Organization, org_id)
     if org is None:
         raise ValueError("Organization not found.")
@@ -695,7 +698,12 @@ def generate_platform_tenant_invoice(
     if rent_amt < Decimal("0") or feat_amt < Decimal("0"):
         raise ValueError("Rental and feature usage amounts cannot be negative.")
 
-    gst_pct = Decimal(str(gst_rate_pct or 0)).quantize(Decimal("0.01"))
+    resolved_gst = (
+        gst_rate_pct
+        if gst_rate_pct is not None
+        else platform_config_service.get_setting_decimal("platform_gst_rate_pct", Decimal("18.00"))
+    )
+    gst_pct = Decimal(str(resolved_gst or 0)).quantize(Decimal("0.01"))
     subtotal = (rent_amt + msg_amt + feat_amt).quantize(Decimal("0.01"))
     gst_amt = (subtotal * gst_pct / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     total_amt = (subtotal + gst_amt).quantize(Decimal("0.01"))

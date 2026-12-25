@@ -132,10 +132,14 @@ def save_brand_asset(
         raw = bytes(file_storage_or_bytes)
         raw_name = filename or "asset.png"
 
+    from app.services import platform_config_service
+
+    max_mb = max(1, platform_config_service.get_setting_int("max_brand_asset_mb", 2))
+    max_bytes = max_mb * 1024 * 1024
     if not raw:
         raise ValueError("Uploaded file is empty.")
-    if len(raw) > MAX_BRAND_ASSET_BYTES:
-        raise ValueError("Brand asset exceeds 2 MB size limit.")
+    if len(raw) > max_bytes:
+        raise ValueError(f"Brand asset exceeds {max_mb} MB size limit.")
 
     safe_name = secure_filename(raw_name) or "brand_asset.png"
     ext = safe_name.rsplit(".", 1)[-1].lower() if "." in safe_name else ""

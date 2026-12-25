@@ -244,3 +244,43 @@ class PlatformBillingTransaction(TenantScopedMixin, db.Model):
             name="ck_platform_billing_txns_status",
         ),
     )
+
+
+class PlatformSetting(db.Model):
+    """Dynamic platform-wide operational, billing, tax, and upload limit settings stored in DB."""
+
+    __tablename__ = "platform_settings"
+
+    id = db.Column(db.Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    key = db.Column(db.String(80), nullable=False, unique=True, index=True)
+    value = db.Column(db.String(255), nullable=False, default="")
+    value_type = db.Column(db.String(24), nullable=False, default="string")
+    description = db.Column(db.String(255), nullable=True)
+    updated_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
+class SubscriptionPlanConfig(db.Model):
+    """DB-driven SaaS subscription plan tiers, monthly rental pricing, default quotas, and feature bundles."""
+
+    __tablename__ = "subscription_plan_configs"
+
+    id = db.Column(db.Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tier_key = db.Column(db.String(50), nullable=False, unique=True, index=True)
+    name = db.Column(db.String(80), nullable=False)
+    badge_color = db.Column(db.String(32), nullable=False, default="secondary")
+    description = db.Column(db.String(255), nullable=False, default="")
+    monthly_rent = db.Column(db.Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    default_monthly_quota_units = db.Column(db.Integer, nullable=False, default=10000)
+    default_features = db.Column(db.JSON, nullable=False, default=list)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    updated_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )

@@ -104,9 +104,20 @@ SUBSCRIPTION_TIERS: Dict[str, Dict[str, Any]] = {
 }
 
 
+def get_subscription_tiers() -> Dict[str, Dict[str, Any]]:
+    """Returns active subscription tier specifications from DB (SubscriptionPlanConfig)."""
+    try:
+        from app.services import platform_config_service
+
+        return platform_config_service.get_plan_config_map()
+    except Exception:
+        return SUBSCRIPTION_TIERS
+
+
 def get_tier_features(tier_key: str) -> List[str]:
-    """Returns the default feature keys associated with a subscription tier."""
-    tier_info = SUBSCRIPTION_TIERS.get(tier_key.lower())
+    """Returns the default feature keys associated with a subscription tier (DB-first)."""
+    tiers = get_subscription_tiers()
+    tier_info = tiers.get((tier_key or "").lower()) or SUBSCRIPTION_TIERS.get((tier_key or "").lower())
     if tier_info:
         return list(tier_info["features"])
     return []
@@ -148,7 +159,7 @@ def update_organization_subscription(
     If tier is custom (or custom feature list provided), sets explicitly.
     """
     tier_clean = tier.lower().strip()
-    if tier_clean not in SUBSCRIPTION_TIERS:
+    if tier_clean not in get_subscription_tiers() and tier_clean not in SUBSCRIPTION_TIERS:
         raise ValueError(f"Unknown subscription tier '{tier}'.")
 
     if selected_features is not None:

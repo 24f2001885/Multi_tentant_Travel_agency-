@@ -199,3 +199,27 @@ def test_platform_billing_invoices_org_detail_and_tenant_pdf_isolation(
     with client_b.session_transaction() as sess:
         sess["_user_id"] = str(admin_b_id)
     assert client_b.get(f"/admin/billing/invoices/{inv_id}/pdf").status_code == 404
+
+
+def test_platform_billing_dynamic_plan_and_settings_routes(client_platform, platform_admin):
+    client_platform.post(
+        "/platform/login",
+        data={"email": platform_admin.email, "password": "change-me-platform-password"},
+        follow_redirects=False,
+    )
+
+    plan_resp = client_platform.post(
+        "/platform/billing/plans/growth/update",
+        data={"monthly_rent": "3199.00", "default_monthly_quota_units": "15000"},
+        follow_redirects=True,
+    )
+    assert plan_resp.status_code == 200
+    assert b"3199.00" in plan_resp.data
+
+    set_resp = client_platform.post(
+        "/platform/billing/settings",
+        data={"setting_platform_gst_rate_pct": "12.00"},
+        follow_redirects=True,
+    )
+    assert set_resp.status_code == 200
+    assert b"12.00" in set_resp.data

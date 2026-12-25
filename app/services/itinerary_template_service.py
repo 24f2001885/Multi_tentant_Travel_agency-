@@ -425,11 +425,15 @@ def _save_custom_reference_pdf(org_id: uuid.UUID, pdf_file: Any) -> Optional[str
     filename = (pdf_file.filename or "").strip().lower()
     if not filename.endswith(".pdf"):
         raise ValueError("Only PDF files (.pdf) are supported for custom style samples.")
+    from app.services import platform_config_service
+
+    max_mb = max(1, platform_config_service.get_setting_int("max_custom_template_pdf_mb", 10))
+    max_bytes = max_mb * 1024 * 1024
     stream = pdf_file.stream
     stream.seek(0)
-    data = stream.read(10 * 1024 * 1024 + 1)
-    if not data or len(data) > 10 * 1024 * 1024:
-        raise ValueError("Uploaded sample PDF must be non-empty and under 10 MB.")
+    data = stream.read(max_bytes + 1)
+    if not data or len(data) > max_bytes:
+        raise ValueError(f"Uploaded sample PDF must be non-empty and under {max_mb} MB.")
     if not data.startswith(b"%PDF-"):
         raise ValueError("Uploaded file is not a valid PDF document.")
 

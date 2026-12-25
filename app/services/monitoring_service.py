@@ -224,8 +224,17 @@ def get_platform_business_metrics() -> Dict[str, Any]:
         ).scalar()
         gmv = float(gmv_res) if gmv_res is not None else 0.0
 
-        # Estimated platform commissions (e.g. from commission rate)
-        commission_rate = float(os.environ.get("RAZORPAY_PLATFORM_COMMISSION_PERCENT", "5.0") or "5.0")
+        # Estimated platform commissions (DB-configurable or env-overridden)
+        from app.services import platform_config_service
+
+        commission_rate = float(
+            platform_config_service.get_env_or_db_decimal_str(
+                "RAZORPAY_PLATFORM_COMMISSION_PERCENT",
+                "monitoring_commission_rate_pct",
+                "5.0",
+            )
+            or "5.0"
+        )
         estimated_commission = round(gmv * (commission_rate / 100.0), 2)
 
         # Per-tenant breakdown

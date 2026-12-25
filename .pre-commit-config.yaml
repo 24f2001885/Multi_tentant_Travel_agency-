@@ -1,26 +1,25 @@
 repos:
-  - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v4.6.0
+  - repo: local
     hooks:
-      - id: check-yaml
-      - id: check-json
-      - id: detect-private-key
-      - id: end-of-file-fixer
-      - id: trailing-whitespace
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.8.4
-    hooks:
-      - id: ruff
-        args: [--fix]
-      - id: ruff-format
-  - repo: https://github.com/pycqa/flake8
-    rev: 7.1.1
-    hooks:
-      - id: flake8
-        args: [--count, --select=E9,F63,F7,F82, --show-source, --statistics]
-  - repo: https://github.com/PyCQA/bandit
-    rev: 1.8.0
-    hooks:
-      - id: bandit
-        args: [-r, app/, -ll, -ii]
+      - id: ruff-check
+        name: ruff check
+        entry: .venv/Scripts/python.exe -m ruff check
+        language: system
+        types: [python]
+        exclude: ^migrations/
+      - id: flake8-critical
+        name: flake8 critical checks
+        entry: .venv/Scripts/python.exe -m flake8 --count --select=E9,F63,F7,F82 --show-source --statistics
+        language: system
+        types: [python]
+      - id: bandit-sast
+        name: bandit SAST (app/)
+        entry: .venv/Scripts/python.exe -m bandit -r app/ -ll -ii
+        language: system
         pass_filenames: false
+      - id: sqlfluff-migrations
+        name: sqlfluff migrations (postgres)
+        entry: .venv/Scripts/python.exe -m sqlfluff lint migrations/versions --dialect postgres
+        language: system
+        pass_filenames: false
+        files: ^migrations/

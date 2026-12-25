@@ -68,9 +68,15 @@ def route_settlement_enabled(org: Optional[Organization]) -> bool:
     """
     True only when platform commission percent is set AND the org has a linked Razorpay Route account.
     """
+    from app.services import platform_config_service
+
     if not org:
         return False
-    commission = os.environ.get("RAZORPAY_PLATFORM_COMMISSION_PERCENT", "").strip()
+    commission = platform_config_service.get_env_or_db_decimal_str(
+        "RAZORPAY_PLATFORM_COMMISSION_PERCENT",
+        "razorpay_commission_percent",
+        "",
+    )
     return bool(commission and org.razorpay_route_account_id and org.razorpay_route_account_id.strip())
 
 
@@ -79,6 +85,8 @@ def settle_via_route(payment: Payment) -> None:
     Transfers net funds to the tenant's linked Razorpay Route account.
     If disabled or unconfigured, logs a warning and leaves transfer_status NULL.
     """
+    from app.services import platform_config_service
+
     org = db.session.get(Organization, payment.organization_id)
     if not route_settlement_enabled(org):
         logger.warning(
@@ -87,7 +95,11 @@ def settle_via_route(payment: Payment) -> None:
         )
         return
 
-    commission_pct_str = os.environ.get("RAZORPAY_PLATFORM_COMMISSION_PERCENT", "0")
+    commission_pct_str = platform_config_service.get_env_or_db_decimal_str(
+        "RAZORPAY_PLATFORM_COMMISSION_PERCENT",
+        "razorpay_commission_percent",
+        "0",
+    )
     try:
         commission_pct = Decimal(commission_pct_str)
         gross_amount = Decimal(str(payment.amount))

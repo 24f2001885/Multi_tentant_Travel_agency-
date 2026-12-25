@@ -34,8 +34,14 @@ def generate_invoice(booking) -> Optional[Invoice]:
         logger.warning("Invoice skipped: Organization %s not found.", booking.organization_id)
         return None
 
+    from app.services import platform_config_service
+
     gst_number = (org.gst_number or "").strip()
-    gst_rate_str = os.environ.get("GST_RATE_PERCENT", "").strip()
+    gst_rate_str = platform_config_service.get_env_or_db_decimal_str(
+        "GST_RATE_PERCENT",
+        "booking_gst_rate_percent",
+        "",
+    )
 
     if not gst_number or not gst_rate_str:
         logger.warning(

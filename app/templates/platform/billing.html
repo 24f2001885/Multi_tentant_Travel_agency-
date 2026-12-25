@@ -64,6 +64,57 @@
   </div>
 </div>
 
+<!-- DB-Driven Plan Tier Rents & Quotas -->
+<div class="card shadow-sm mb-4">
+  <div class="card-header bg-white fw-bold">Subscription Plan Tier Pricing &amp; Default Quotas (DB-Driven)</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0 small">
+      <thead class="table-light">
+        <tr><th>Tier</th><th>Name</th><th>Monthly Rent (₹)</th><th>Default Quota (Units)</th><th>Description</th><th>Update Plan</th></tr>
+      </thead>
+      <tbody>
+        {% for plan in plan_configs %}
+        <tr>
+          <td><code>{{ plan.tier_key }}</code></td>
+          <td class="fw-semibold">{{ plan.name }}</td>
+          <td class="fw-bold">₹{{ "%.2f"|format(plan.monthly_rent) }}</td>
+          <td>{{ plan.default_monthly_quota_units }}</td>
+          <td class="text-muted">{{ plan.description }}</td>
+          <td>
+            <form method="POST" action="{{ url_for('platform.platform_billing_plan_update', tier_key=plan.tier_key) }}" class="d-flex flex-wrap gap-1 align-items-center">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+              <input type="number" step="0.01" min="0" name="monthly_rent" value="{{ plan.monthly_rent }}" class="form-control form-control-sm" style="width:105px;" title="Monthly Rent (INR)" required>
+              <input type="number" min="0" name="default_monthly_quota_units" value="{{ plan.default_monthly_quota_units }}" class="form-control form-control-sm" style="width:105px;" title="Default Quota (Units)" required>
+              <button type="submit" class="btn btn-sm btn-outline-primary">Save</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- DB-Driven Global Platform Settings -->
+<div class="card shadow-sm mb-4">
+  <div class="card-header bg-white fw-bold">Global Platform Parameters &amp; Tax / Commission / Upload Limits (DB-Driven)</div>
+  <div class="card-body">
+    <form method="POST" action="{{ url_for('platform.platform_billing_settings_update') }}" class="row g-3 align-items-end">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      {% for st in platform_settings %}
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold mb-1" for="set_{{ st.key }}"><code>{{ st.key }}</code></label>
+        <input type="text" id="set_{{ st.key }}" name="setting_{{ st.key }}" value="{{ st.value }}" class="form-control form-control-sm">
+        {% if st.description %}<div class="form-text">{{ st.description }}</div>{% endif %}
+      </div>
+      {% endfor %}
+      <div class="col-12 d-flex justify-content-end">
+        <button type="submit" class="btn btn-sm btn-primary">Save Platform Parameters</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <div class="card shadow-sm mb-4">
   <div class="card-header bg-white fw-bold">Per-Tenant Monthly Usage, Rent, Autopay &amp; Due Summary</div>
   <div class="table-responsive">
@@ -176,7 +227,7 @@
       </div>
       <div class="col-md-1">
         <label class="form-label small fw-semibold">GST %</label>
-        <input type="number" step="0.01" name="gst_rate_pct" value="18.00" class="form-control">
+        <input type="number" step="0.01" name="gst_rate_pct" value="{{ default_gst_rate_pct }}" class="form-control">
       </div>
       <div class="col-md-2">
         <label class="form-label small fw-semibold">Due Date</label>

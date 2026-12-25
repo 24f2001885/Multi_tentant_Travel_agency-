@@ -187,7 +187,9 @@ def organization_new() -> Any:
 def organization_detail(id: uuid.UUID) -> Any:
     """Detailed view of an organization, domains, and controls."""
     from datetime import date
-    from app.services import billing_service
+    from decimal import Decimal
+    from app.services import billing_service, platform_config_service
+    from app.services.tenant_features_service import get_subscription_tiers
 
     admin = current_platform_admin()
     with tenant_bypass():
@@ -196,8 +198,14 @@ def organization_detail(id: uuid.UUID) -> Any:
             abort(404)
         if billing_service.ensure_default_channel_pricing() > 0:
             db.session.commit()
+        platform_config_service.ensure_default_plan_configs()
+        platform_config_service.ensure_default_platform_settings()
         domains = Domain.query.filter_by(organization_id=org.id).order_by(Domain.is_primary.desc()).all()
         billing_overview = billing_service.get_tenant_billing_overview(org.id)
+        default_gst_rate_pct = platform_config_service.get_setting_decimal(
+            "platform_gst_rate_pct", Decimal("18.00")
+        )
+        subscription_tiers = get_subscription_tiers()
         db.session.commit()
 
     domain_form = CustomDomainForm()
@@ -213,10 +221,11 @@ def organization_detail(id: uuid.UUID) -> Any:
         domains=domains,
         domain_form=domain_form,
         payout_form=payout_form,
-        subscription_tiers=SUBSCRIPTION_TIERS,
+        subscription_tiers=subscription_tiers,
         available_features=AVAILABLE_TENANT_FEATURES,
         billing_overview=billing_overview,
         billing_mode_descriptions=billing_service.BILLING_MODE_DESCRIPTIONS,
+        default_gst_rate_pct=default_gst_rate_pct,
         today_str=date.today().isoformat(),
     )
 
@@ -875,10 +884,11 @@ def platform_messages() -> Any:
 @platform_root_bp.route("/billing", methods=["GET"])
 @platform_admin_required
 def platform_billing() -> Any:
-    """Cross-tenant billing statements, channel pricing table, quota governance, and platform-to-tenant invoices."""
+    """Cross-tenant billing statements, channel pricing table, quota governance, DB plans/settings, and invoices."""
     from datetime import date
+    from decimal import Decimal
     from app.models.billing import ChannelPricing, PlatformBillingTransaction, PlatformTenantInvoice
-    from app.services import billing_service
+    from app.services import billing_service, platform_config_service
 
     admin = current_platform_admin()
     raw_org_id = (request.args.get("org_id") or "").strip()
@@ -890,8 +900,12 @@ def platform_billing() -> Any:
             selected_org_id = None
 
     with tenant_bypass():
-        if billing_service.ensure_default_channel_pricing() > 0:
-            db.session.commit()
+        billing_service.ensure_default_channel_pricing()
+        plan_configs = platform_config_service.list_plan_configs()
+        platform_settings = platform_config_service.list_platform_settings()
+        default_gst_rate_pct = platform_config_service.get_setting_decimal(
+            "platform_gst_rate_pct", Decimal("18.00")
+        )
         prices = ChannelPricing.query.filter_by(is_active=True).order_by(ChannelPricing.channel.asc()).all()
         orgs = Organization.query.order_by(Organization.name.asc()).all()
         overviews = [billing_service.get_tenant_billing_overview(o.id) for o in orgs]
@@ -909,6 +923,9 @@ def platform_billing() -> Any:
         "platform/billing.html",
         admin=admin,
         prices=prices,
+        plan_configs=plan_configs,
+        platform_settings=platform_settings,
+        default_gst_rate_pct=default_gst_rate_pct,
         overviews=overviews,
         statements=overviews,
         all_invoices=all_invoices,
@@ -918,6 +935,56 @@ def platform_billing() -> Any:
         billing_mode_descriptions=billing_service.BILLING_MODE_DESCRIPTIONS,
         today_str=date.today().isoformat(),
     )
+
+
+@platform_bp.route("/billing/plans/<string:tier_key>/update", methods=["POST"])
+@platform_admin_required
+def platform_billing_plan_update(tier_key: str) -> Any:
+    from decimal import Decimal, InvalidOperation
+    from app.services import platform_config_service
+
+    with tenant_bypass():
+        try:
+            rent = Decimal(request.form.get("monthly_rent", "0").strip() or "0")
+            quota = int(request.form.get("default_monthly_quota_units", "10000").strip() or "10000")
+            plan = platform_config_service.update_plan_config(
+                tier_key,
+                monthly_rent=rent,
+                default_monthly_quota_units=quota,
+                description=request.form.get("description"),
+            )
+            db.session.commit()
+            flash(
+                f"Updated plan '{plan.name}': rent ₹{plan.monthly_rent}, default quota {plan.default_monthly_quota_units}.",
+                "success",
+            )
+        except (ValueError, InvalidOperation) as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+    return redirect(url_for("platform.platform_billing"))
+
+
+@platform_bp.route("/billing/settings", methods=["POST"])
+@platform_admin_required
+def platform_billing_settings_update() -> Any:
+    from decimal import InvalidOperation
+    from app.services import platform_config_service
+
+    with tenant_bypass():
+        try:
+            for item in platform_config_service.list_platform_settings():
+                field_name = f"setting_{item.key}"
+                if field_name in request.form:
+                    platform_config_service.set_platform_setting(
+                        item.key,
+                        request.form.get(field_name, ""),
+                    )
+            db.session.commit()
+            flash("Saved dynamic platform parameters to database.", "success")
+        except (ValueError, InvalidOperation) as exc:
+            db.session.rollback()
+            flash(f"Invalid platform setting value: {exc}", "danger")
+    return redirect(url_for("platform.platform_billing"))
 
 
 @platform_bp.route("/billing/pricing", methods=["POST"])
@@ -1006,7 +1073,7 @@ def platform_billing_generate_invoice(org_id: uuid.UUID) -> Any:
         try:
             rent_raw = request.form.get("monthly_rent", "").strip()
             feat_raw = request.form.get("feature_usage_charge", "").strip()
-            gst_raw = request.form.get("gst_rate_pct", "18").strip()
+            gst_raw = request.form.get("gst_rate_pct", "").strip()
             due_raw = request.form.get("due_date", "").strip()
             deduct_autopay = request.form.get("deduct_autopay") in ("on", "true", "1", "yes")
             send_email = request.form.get("send_email", "on") in ("on", "true", "1", "yes")
@@ -1016,7 +1083,7 @@ def platform_billing_generate_invoice(org_id: uuid.UUID) -> Any:
                 org_id=org.id,
                 monthly_rent=Decimal(rent_raw) if rent_raw else None,
                 feature_usage_charge=Decimal(feat_raw) if feat_raw else None,
-                gst_rate_pct=Decimal(gst_raw or "18"),
+                gst_rate_pct=Decimal(gst_raw) if gst_raw else None,
                 due_date=date.fromisoformat(due_raw) if due_raw else None,
                 deduct_autopay=deduct_autopay,
                 send_email=send_email,

@@ -46,6 +46,7 @@ switch ($Task.ToLowerInvariant()) {
         Write-Host "  help              List all available tasks"
         Write-Host "  setup             Create .env from .env.example if missing"
         Write-Host "  install           Build Docker images (web + test)"
+        Write-Host "  install-devtools  Install local .venv lint, security, SQL & HTML devtools"
         Write-Host "  hooks             Install pre-commit git hooks"
         Write-Host "  hooks-run         Run all pre-commit hooks manually"
         Write-Host "  clean             Remove caches and stop orphan test containers"
@@ -53,6 +54,9 @@ switch ($Task.ToLowerInvariant()) {
         Write-Host "Lint, Format & Security:"
         Write-Host "  lint              Run syntax compileall, ruff, and flake8"
         Write-Host "  lint-ci           Run blocking CI lint + P15 hygiene gate"
+        Write-Host "  sql-lint          Run sqlfluff PostgreSQL linter on migrations"
+        Write-Host "  html-lint         Run djlint Jinja2/HTML check on app/templates"
+        Write-Host "  audit-deps        Run pip-audit vulnerability scan on installed packages"
         Write-Host "  fmt               Format app/ and tests/ with ruff"
         Write-Host "  fmt-check         Check formatting without modifying files"
         Write-Host "  bandit            Run Bandit SAST scan (app/ -ll -ii)"
@@ -105,6 +109,12 @@ switch ($Task.ToLowerInvariant()) {
         }
     }
 
+    "install-devtools" {
+        Invoke-Step "Installing local dev & CI tools (ruff, flake8, bandit, pre-commit, sqlfluff, djlint, pip-audit)" {
+            & $Py -m pip install --upgrade -r requirements-test.txt
+        }
+    }
+
     "hooks" {
         Invoke-Step "Installing pre-commit hooks" {
             & $Py -m pre_commit install
@@ -152,6 +162,24 @@ switch ($Task.ToLowerInvariant()) {
     "bandit" {
         Invoke-Step "Bandit SAST scan (app/ -ll -ii)" {
             & $Py -m bandit -r app/ -ll -ii
+        }
+    }
+
+    "sql-lint" {
+        Invoke-Step "SQLFluff PostgreSQL lint on migrations" {
+            & $Py -m sqlfluff lint migrations/versions --dialect postgres
+        }
+    }
+
+    "html-lint" {
+        Invoke-Step "djLint Jinja2/HTML check on app/templates" {
+            & $Py -m djlint app/templates --profile=jinja --lint
+        }
+    }
+
+    "audit-deps" {
+        Invoke-Step "Dependency CVE audit (pip-audit)" {
+            & $Py -m pip_audit --progress-spinner=off
         }
     }
 
