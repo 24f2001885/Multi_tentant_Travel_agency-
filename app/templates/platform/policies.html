@@ -1,24 +1,60 @@
 {% extends "platform/base_platform.html" %}
-{% block title %}Platform Default Policies — TMA Control Plane{% endblock %}
+{% block title %}Policies Governance — TMA Control Plane{% endblock %}
 
 {% block content %}
-<div class="mb-4">
-  <h2 class="mb-1">Platform Default Policies</h2>
-  <p class="text-muted mb-0">Manage global baseline Terms, Privacy, Refund, Cancellation, and Safety Waiver policies inherited when a tenant has not published an override.</p>
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+  <div>
+    <h2 class="mb-1">
+      {% if selected_org %}
+        Agency Policies &mdash; {{ selected_org.name }}
+      {% else %}
+        Platform Default Policies
+      {% endif %}
+    </h2>
+    <p class="text-muted mb-0">
+      Platform Admin defines baseline default policies, and can inspect or publish versioned updates for any individual agency.
+      <strong>Every saved version is preserved permanently (none are ever deleted).</strong>
+    </p>
+  </div>
+  <form method="GET" action="{{ url_for('platform.platform_policies') }}" class="d-flex gap-2 align-items-center">
+    <select name="org_id" class="form-select form-select-sm" style="min-width: 240px;" onchange="this.form.submit()">
+      <option value="" {{ 'selected' if not selected_org else '' }}>Global Platform Defaults</option>
+      {% for o in orgs %}
+        <option value="{{ o.id }}" {{ 'selected' if selected_org_id == (o.id|string) else '' }}>Agency: {{ o.name }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn-sm btn-outline-primary">Switch</button>
+  </form>
 </div>
 
-<div class="row g-4">
+{% if selected_org %}
+  <div class="alert alert-info small d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+    <div>
+      Editing independent policies for <strong>{{ selected_org.name }}</strong>. Any policy still marked <code>platform default</code> inherits the global baseline until overridden here or by the agency admin.
+    </div>
+    <a href="{{ url_for('platform.organization_detail', id=selected_org.id) }}" class="btn btn-sm btn-outline-dark">Back to {{ selected_org.name }}</a>
+  </div>
+{% endif %}
+
+<div class="row g-4 mb-4">
   {% for item in policies %}
   {% set pol = item.policy %}
   <div class="col-lg-6">
     <div class="card shadow-sm h-100">
       <div class="card-header bg-white d-flex justify-content-between align-items-center">
         <span class="fw-bold text-uppercase">{{ item.policy_type | replace('_', ' ') }}</span>
-        <span class="badge bg-info text-dark">v{{ item.version }}</span>
+        <div class="d-flex gap-1 align-items-center">
+          <span class="badge bg-{{ 'primary' if item.source == 'tenant_override' else 'secondary' }}">
+            {{ item.source | replace('_', ' ') }}
+          </span>
+          <span class="badge bg-info text-dark">v{{ item.version }}</span>
+        </div>
       </div>
       <div class="card-body">
         <form method="POST" action="{{ url_for('platform.platform_policies') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+          <input type="hidden" name="action" value="publish"/>
+          <input type="hidden" name="org_id" value="{{ selected_org_id }}"/>
           <input type="hidden" name="policy_type" value="{{ item.policy_type }}"/>
           <div class="mb-2">
             <label class="form-label small fw-semibold">Title</label>
@@ -28,8 +64,53 @@
             <label class="form-label small fw-semibold">Body</label>
             <textarea name="body" rows="4" class="form-control" required>{{ pol.body }}</textarea>
           </div>
-          <button type="submit" class="btn btn-sm btn-primary">Publish Platform Version</button>
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <button type="submit" class="btn btn-sm btn-primary">
+              {{ 'Publish New Agency Version' if selected_org else 'Publish New Platform Version' }}
+            </button>
+            {% if selected_org and item.source == 'tenant_override' %}
+              <button type="submit"
+                      form="revertForm_{{ item.policy_type }}"
+                      class="btn btn-sm btn-outline-secondary"
+                      onclick="return confirm('Revert active {{ item.policy_type }} policy back to Platform Default? All prior agency versions remain saved.');">
+                Revert to Platform Default
+              </button>
+            {% endif %}
+          </div>
         </form>
+        {% if selected_org and item.source == 'tenant_override' %}
+          <form id="revertForm_{{ item.policy_type }}" method="POST" action="{{ url_for('platform.platform_policies') }}" class="d-none">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+            <input type="hidden" name="action" value="revert_default"/>
+            <input type="hidden" name="org_id" value="{{ selected_org_id }}"/>
+            <input type="hidden" name="policy_type" value="{{ item.policy_type }}"/>
+          </form>
+        {% endif %}
+
+        {% if item.history %}
+          <hr class="my-3">
+          <div class="small fw-semibold mb-2">Saved Version History ({{ item.history|length }} archived, none deleted)</div>
+          <div class="list-group list-group-flush border rounded" style="max-height: 170px; overflow-y: auto;">
+            {% for hv in item.history %}
+              <div class="list-group-item py-2 px-2 small d-flex justify-content-between align-items-center gap-2">
+                <div class="text-truncate">
+                  <span class="badge bg-{{ 'success' if hv.is_active else 'light text-dark border' }}">v{{ hv.version }} {{ 'Active' if hv.is_active else 'Saved' }}</span>
+                  <strong>{{ hv.title }}</strong>
+                  <span class="text-muted ms-1">{{ hv.published_at.strftime('%Y-%m-%d %H:%M') if hv.published_at else '' }}</span>
+                </div>
+                {% if not hv.is_active %}
+                  <form method="POST" action="{{ url_for('platform.platform_policies') }}" class="flex-shrink-0">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <input type="hidden" name="action" value="restore"/>
+                    <input type="hidden" name="org_id" value="{{ selected_org_id }}"/>
+                    <input type="hidden" name="version_id" value="{{ hv.id }}"/>
+                    <button type="submit" class="btn btn-sm btn-outline-primary py-0 px-2">Restore as New Version</button>
+                  </form>
+                {% endif %}
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
       </div>
     </div>
   </div>

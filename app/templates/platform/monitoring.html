@@ -330,6 +330,8 @@
           <th>Status</th>
           <th>Registered Users</th>
           <th>Total Bookings</th>
+          <th>Commission Rate</th>
+          <th>Est. Commission</th>
           <th class="text-end pe-3">Gross Revenue</th>
         </tr>
       </thead>
@@ -346,6 +348,13 @@
             </td>
             <td>{{ t.users_count }}</td>
             <td>{{ t.bookings_count }}</td>
+            <td>
+              {{ "%.2f"|format(t.commission_rate) }}%
+              {% if t.commission_overridden %}
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Custom</span>
+              {% endif %}
+            </td>
+            <td class="text-success fw-semibold">₹{{ "{:,.2f}".format(t.estimated_commission) }}</td>
             <td class="text-end pe-3 fw-bold">₹{{ "{:,.2f}".format(t.revenue) }}</td>
           </tr>
         {% endfor %}

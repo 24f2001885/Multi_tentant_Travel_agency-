@@ -1,6 +1,6 @@
 # UI/UX DESIGN PLAN v2.1: TMA Platform — Multi-Tenant Trekking Management SaaS
 
-*Companion to Project Definition Report v2.1 and Technical Design Report v2.1. Supersedes UI/UX Design Plan v2 (`TMA-UIUX-Design-Plan-v2.md`). Incorporates both the delivered post-P14 enhancements and the UI/UX specifications for Phases P15–P23.*
+*Companion to Project Definition Report v2.1 and Technical Design Report v2.1. Supersedes UI/UX Design Plan v2 (`TMA-UIUX-Design-Plan-v2.md`). Incorporates the delivered post-P14 enhancements, Phases P15–P23, and the post-P23 Platform/Agency governance UI additions (P23+–P27).*
 
 ---
 
@@ -20,11 +20,11 @@
 
 **Platform Admin Console (`base_platform.html` + `sidebar_platform.html`):**
 - Fixed 250px dark slate sidebar (`#0B1120`) with violet accent (`#7C3AED`).
-- Groups: Dashboard, Organizations (list, onboard, detail w/ Subscription & Feature Entitlements + Route/GST/Theme + domains), **Sender Identities (P16)**, **Platform Templates & Policies (P17)**, **Messages Sent Ledger (P18)**, **Billing, Quotas & Pricing (P19)**, **Itinerary Template Library & Custom Requests (P20)**, **Ad Slots Manager (P22)**, Monitoring (business + per-route latency/error telemetry + infra), Backups, Audit Trail, Profile & Settings.
+- Groups: Dashboard, Organizations (list, onboard, detail w/ Subscription & Feature Entitlements + Route/GST/Theme + domains + **Agency Owner Connect Desk + `#agency-contract` + `#tenant-billing` Invoices/Autopay + `#agency-connect` Issue Discussions**), **Sender Identities (P16 + direct Platform creation)**, **Platform Templates, Policies & `MessageTemplateRequest` Approval Queue (P17/P25)**, **Messages Sent Ledger (P18, filterable by org/channel)**, **Billing, Quotas, DB Plan Configs, Settings, Channel Pricing & Platform Invoices (P19/P23+/P26)**, **Itinerary View Gallery, Marketplace Controls & Custom Sample PDFs (P20/P24)**, **Ad Slots Manager (P22)**, Monitoring (business + per-route latency/error telemetry + infra), Backups, Audit Trail, Profile & Settings.
 
 **Tenant Admin & Trek Staff (`sidebar_admin.html` / `sidebar_staff.html`):**
 - Sticky 260px dark sidebar + mobile offcanvas; header shows org name, role badge, and active subscription tier badge; locked entitlement items display `bi-lock-fill`.
-- Admin additions (P15–P22): **Sender Identities**, **Templates & Policies**, **Messages Sent** (sub-tabs: All, OTP, Reset link, Invoice, Campaign, Offers + single/bulk retry), **Usage & API Keys**, **Departures & Itinerary Templates / Marketplace**, **Branding & PDF Watermarks**, **Ad Placements**.
+- Admin additions (P15–P27): **Sender Identities**, **Templates & Policies** (custom template requests routed for platform approval P25), **Messages Sent** (sub-tabs: All, OTP, Reset link, Invoice, Campaign, Offers + single/bulk retry), **Usage & API Keys** (with Platform Billing Invoices, Autopay History & Contract cross-link P23+/P27), **Platform Connect & Contract (`/admin/platform-connect`, P27)**, **Departures & Itinerary Templates / View Previews / Custom Sample PDF Upload (P20/P24)**, **Branding & PDF Watermarks**, **Ad Placements**.
 - Staff sidebar renders strictly the intersection of `has_capability(...)` and `org.has_feature(...)`; Staff Profile includes a **"My Permissions"** plain-English card (P15).
 
 **Trekker & Public/Anonymous Visitor (`navbar_trekker.html` + `_footer.html`):**
@@ -47,12 +47,12 @@
 
 ### 3.2 Platform Admin *(Structurally outside every tenant)*
 - Dashboard
-- Organizations (List, Onboard, Detail w/ Subscription Entitlements + Route/GST/Theme + Domains, Org Audit Viewer)
-- **Sender Identities Control Plane (P16)** — review pending requests (OTP/SPF-DKIM/WABA checks), approve, edit, revoke, reassign
-- **Platform Default Templates & Policies (P17)** — starter library + global policy defaults
-- **Global Messages Sent Ledger (P18)** — cross-tenant delivery observability & retry tracking
-- **Billing, Channel Pricing & Monthly Usage Statements (P19)**
-- **Curated Itinerary Templates & Custom Template Fulfillment Queue (P20)**
+- Organizations (List, Onboard, Detail w/ Subscription Entitlements + Route/GST/Theme + Domains + **Agency Contract & Billing Alignment `#agency-contract` + Monthly Billing/Autopay/Invoices `#tenant-billing` + Connect & Issue Discussions `#agency-connect`**, Org Audit Viewer)
+- **Sender Identities Control Plane (P16 + Direct Creation)** — create with encrypted creds or review pending requests (OTP/SPF-DKIM/WABA checks), approve, edit, revoke, reassign
+- **Platform Default Templates, Policies & `MessageTemplateRequest` Approvals (P17/P25)** — starter library + global policy defaults + tenant custom-template approval & Meta submit/sync
+- **Global Messages Sent Ledger (P18 + Filters)** — cross-tenant delivery observability filtered by organization/channel & retry tracking
+- **Billing, Channel Pricing, DB Plan Tiers, Platform Settings & Monthly Invoices (P19/P23+/P26)**
+- **Curated Itinerary View Gallery, Marketplace Pricing/Archive & Custom Sample PDF Fulfillment Queue (P20/P24)**
 - **Platform Ad Slots Manager (P22)**
 - **Monitoring (P13 + P19)** — GMV, per-route latency/error rates, service health, RAM/CPU/disk
 - Backups Console, Global Audit Trail, Platform Profile
@@ -67,7 +67,8 @@
 - **Message Templates (Sandboxed Preview/Test-Send, Meta Sync) & Versioned Policies (P17)**
 - **Messages Sent Ledger & Failed Message Retries (P18)** — tabs: All, OTP, Reset link, Invoice, Campaign, Offers; single/bulk retry
 - **Campaign Composer (P11/v2.1/P17/P18)** — multi-channel draft, poster upload/URL, audience segment, Meta-approved template selector, per-user **Saved Test Recipients** picker (starts empty, no personal prefill bug)
-- **Usage, Quotas & Messaging API Keys (P19)**
+- **Usage, Quotas, Platform Invoices & Messaging API Keys (P19/P23+)** — with invoice PDF download & link to active contract
+- **Platform Connect & Contract (`/admin/platform-connect`, P27)** — billing alignment summary, pending contract review/electronic acceptance + Contract PDF download, active/past contract ledger, and two-way issue discussion threads with Platform Operator
 - **Branding Assets, Usage Map & PDF Watermark Settings (P21)**
 - **Ad Placements Config (P22)** (entitlement-gated)
 - Entitlement-Gated Modules: Coupons, Manual Booking Settings & Sign-Off Queue, Refund Policy, Backups
@@ -119,15 +120,21 @@
 2. Async PDF renderer builds cover page, headers/footers, page numbers, and watermark overlays.
 3. Front page displays the accessible moving `TrekMedia` strip; `browse` and `trek_detail` render `AdSlot` placements (house promos first, then sponsored treks / network tags).
 
+### 4.6 Platform <-> Agency Contract, Billing Sync & Direct Issue Connect (P23+–P27)
+1. **Contract Issuance & Billing Sync:** Platform Admin drafts/issues an `AgencyContract` from `/platform/organizations/<id>#agency-contract` (pre-filled from DB tier pricing & current billing account), setting tier, billing mode/cycle, monthly rent, feature fee, commission %, quota, due day, SLA, and commercial clauses, and optionally attaches a Contract PDF.
+2. **Agency Sign-Off:** Agency Admin sees a highlighted **Contract Awaiting Acceptance** banner in `/admin/platform-connect` (linked from `/admin/billing` and sidebar), previews the PDF, confirms signatory name, and clicks **Accept & Activate** — which atomically sets the contract `active`, supersedes any prior contract, and aligns `TenantBillingAccount` + `Organization.subscription_tier`.
+3. **Monthly Platform Invoicing:** Platform Admin generates monthly `PlatformTenantInvoice` PDFs (Rent + Messaging Usage + Feature Add-ons + DB GST %), collects via Autopay or manual settlement, and emails the PDF directly to the tenant owner.
+4. **Two-Way Issue Discussions:** Either Platform Admin (`/platform/organizations/<id>#agency-connect`) or Agency Admin (`/admin/platform-connect#discussions`) opens a categorized thread linked to an optional contract or invoice and exchanges replies; Platform Operators may toggle **Internal Note Only** for operator-private notes never exposed to the tenant.
+
 ---
 
 ## 5. Screen Inventory
 
 **Public/Shared:** Landing (photo strip), Browse (`AdSlot`), Trek Detail (departure picker, layouts, gallery, inline photo reviews, `AdSlot`), Trek Reviews, Policy Pages (`/terms`, `/privacy`), Unsubscribe, Login/Register (Google OAuth), Verify OTP, Complete Account, Forgot/Reset/Forced Password Change, Cookie Consent, Footer + Request-a-Call Modal, Generic Error, Feature Locked.
 
-**Platform Admin:** Dashboard, Organizations (List/Onboard/Detail w/ Subscriptions & Entitlements), **Sender Identities**, **Platform Templates & Policies**, **Global Messages Sent**, **Billing & Channel Pricing**, **Itinerary Template Library & Custom Requests**, **Ad Slots**, Monitoring (business + per-route telemetry + infra), Backups, Audit Trail, Profile.
+**Platform Admin:** Dashboard, Organizations (List/Onboard/Detail w/ Subscriptions, **`#agency-contract`**, **`#tenant-billing`**, **`#agency-connect`**), **Sender Identities**, **Platform Templates, Requests & Policies**, **Global Messages Sent**, **Billing, DB Plan Configs, Settings & Channel Pricing**, **Itinerary View Gallery & Custom PDF Queue**, **Ad Slots**, Monitoring (business + per-route telemetry + infra), Backups, Audit Trail, Profile.
 
-**Tenant Admin:** Dashboard, Treks + **Departures**, **Itinerary Templates / Marketplace / Custom Requests**, Staff, Roles & Capabilities (grouped + **Role Summary**), Users, Bookings, Payments, **Sender Identities**, **Templates & Policies**, **Messages Sent & Retries**, **Campaigns** (poster, Meta-approved templates, **Saved Test Recipients**), **Usage & API Keys**, **Branding Assets & PDF Watermarks**, **Ad Placements**, Coupons, Manual Booking Settings & Queue, Refund Policy, Call Requests, Reports, Audit Log, Backups, Profile.
+**Tenant Admin:** Dashboard, Treks + **Departures**, **Itinerary Templates / View Previews / Marketplace / Custom Requests w/ Sample PDF Upload**, Staff, Roles & Capabilities (grouped + **Role Summary**), Users, Bookings, Payments, **Sender Identities**, **Templates (Requests) & Policies**, **Messages Sent & Retries**, **Campaigns** (poster, Meta-approved templates, **Saved Test Recipients**), **Usage, Platform Invoices & API Keys**, **Platform Connect & Contract (`/admin/platform-connect`)**, **Branding Assets & PDF Watermarks**, **Ad Placements**, Coupons, Manual Booking Settings & Queue, Refund Policy, Call Requests, Reports, Audit Log, Backups, Profile.
 
 **Staff:** Dashboard, Assigned Trek/Departure Manage, Participants, Create Trek, Trek Content Editor (w/ Template Apply), Manual Booking, Tickets (thread), Campaign Composer, Pending Approval, Profile (w/ **My Permissions**).
 
@@ -149,6 +156,10 @@ Carries forward all v1/v2/v2.1 badges plus P16–P21 additions:
 | **Departure Status** | Scheduled / Open / Closed / Completed / Cancelled | Info / Success / Neutral / Primary / Danger |
 | **Custom Template Request** | Submitted / Quoted / Paid / Delivered / Cancelled | Neutral / Warning / Info / Success / Danger |
 | **PDF Render Job** | Queued / Processing / Completed / Failed | Neutral / Info / Success / Danger |
+| **Platform Invoice** | Pending / Paid / Autopaid / Overdue / Void | Warning / Success / Success / Danger / Neutral |
+| **Template Request** | Pending / Approved / Rejected | Warning / Success / Danger |
+| **Agency Contract** | Draft / Pending Acceptance / Active / Superseded / Terminated | Neutral / Warning / Success / Neutral / Danger |
+| **Connect Thread** | Open / Awaiting Agency / Awaiting Platform / Resolved / Closed | Info / Warning / Primary / Success / Neutral |
 
 ---
 

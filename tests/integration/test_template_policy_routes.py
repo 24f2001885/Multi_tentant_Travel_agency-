@@ -303,3 +303,252 @@ def test_platform_messages_filter_by_tenant_and_channel(app, org_a, org_b, clien
 
     invalid_resp = client_platform.get("/platform/messages?org_id=not-a-uuid")
     assert invalid_resp.status_code == 200
+
+
+def test_platform_and_agency_independent_policy_version_history(
+    app, org_a, org_b, make_user, client_a, client_b, client_platform, platform_admin
+):
+    from app.models.policy import Policy
+
+    with app.app_context(), tenant_context(org_a.id):
+        admin_a = make_user(org_a, role="admin", email="pol_hist_a@example.com")
+        db.session.get(Organization, org_a.id).tenant_admin_user_id = admin_a.id
+        admin_a_id = admin_a.id
+        db.session.commit()
+    with app.app_context(), tenant_context(org_b.id):
+        admin_b = make_user(org_b, role="admin", email="pol_hist_b@example.com")
+        db.session.get(Organization, org_b.id).tenant_admin_user_id = admin_b.id
+        db.session.commit()
+
+    # 1. Platform Admin publishes global privacy default
+    with client_platform.session_transaction() as sess:
+        sess["platform_admin_id"] = str(platform_admin.id)
+
+    resp_gd = client_platform.post(
+        "/platform/policies",
+        data={
+            "action": "publish",
+            "org_id": "",
+            "policy_type": "privacy",
+            "title": "Global Privacy Baseline",
+            "body": "Platform baseline privacy policy body.",
+        },
+        follow_redirects=True,
+    )
+    assert resp_gd.status_code == 200
+    assert b"Platform baseline privacy policy body." in resp_gd.data
+
+    # 2. Platform Admin updates Org A's independent privacy policy twice (v1 -> v2)
+    for idx in (1, 2):
+        r_org_a = client_platform.post(
+            "/platform/policies",
+            data={
+                "action": "publish",
+                "org_id": str(org_a.id),
+                "policy_type": "privacy",
+                "title": f"Org A Privacy v{idx}",
+                "body": f"Org A privacy rules version {idx}.",
+            },
+            follow_redirects=True,
+        )
+        assert r_org_a.status_code == 200
+    assert b"Org A privacy rules version 2." in r_org_a.data
+    assert b"Platform baseline privacy policy body." not in r_org_a.data
+
+    # 3. Org A Admin publishes v3 via /admin/policies, sees v1/v2/v3, then restores v1 as v4
+    with client_a.session_transaction() as sess:
+        sess["_user_id"] = str(admin_a_id)
+
+    r_a3 = client_a.post(
+        "/admin/policies",
+        data={
+            "action": "publish",
+            "policy_type": "privacy",
+            "title": "Org A Privacy v3",
+            "body": "Org A agency-authored v3.",
+        },
+        follow_redirects=True,
+    )
+    assert r_a3.status_code == 200
+    assert b"Agency Saved Versions (3 preserved, none deleted)" in r_a3.data
+
+    with app.app_context(), tenant_context(org_a.id):
+        v1_row = Policy.query.filter_by(organization_id=org_a.id, policy_type="privacy", version=1).first()
+        assert v1_row is not None
+        v1_id = str(v1_row.id)
+
+    r_restore = client_a.post(
+        "/admin/policies",
+        data={"action": "restore", "version_id": v1_id},
+        follow_redirects=True,
+    )
+    assert r_restore.status_code == 200
+    assert b"Restored privacy policy as new saved version v4." in r_restore.data
+    assert b"Agency Saved Versions (4 preserved, none deleted)" in r_restore.data
+
+    # Verify Org A public /privacy serves restored v1 text while Org B still serves global baseline
+    pub_a = client_a.get("/privacy")
+    assert pub_a.status_code == 200
+    assert b"Org A privacy rules version 1." in pub_a.data
+
+    pub_b = client_b.get("/privacy")
+    assert pub_b.status_code == 200
+    assert b"Platform baseline privacy policy body." in pub_b.data
+
+    # 4. Revert Org A to platform default without deleting any of its 4 historical versions
+    r_revert = client_a.post(
+        "/admin/policies",
+        data={"action": "revert_default", "policy_type": "privacy"},
+        follow_redirects=True,
+    )
+    assert r_revert.status_code == 200
+    assert b"Agency Saved Versions (4 preserved, none deleted)" in r_revert.data
+
+    pub_a_after = client_a.get("/privacy")
+    assert pub_a_after.status_code == 200
+    assert b"Platform baseline privacy policy body." in pub_a_after.data
+
+    with app.app_context():
+        saved_versions = (
+            Policy.query.filter_by(organization_id=org_a.id, policy_type="privacy")
+            .order_by(Policy.version.asc())
+            .all()
+        )
+        assert [p.version for p in saved_versions] == [1, 2, 3, 4]
+
+
+def test_platform_and_tenant_variant_branches_with_tenant_approval(
+    app, org_a, org_b, make_user, client_a, client_b, client_platform, platform_admin
+):
+    from app.models.message_template import MessageTemplateRequest
+
+    with app.app_context(), tenant_context(org_a.id):
+        admin_a = make_user(org_a, role="admin", email="var_admin_a@example.com")
+        db.session.get(Organization, org_a.id).tenant_admin_user_id = admin_a.id
+        admin_a_id = admin_a.id
+        db.session.commit()
+    with app.app_context(), tenant_context(org_b.id):
+        admin_b = make_user(org_b, role="admin", email="var_admin_b@example.com")
+        db.session.get(Organization, org_b.id).tenant_admin_user_id = admin_b.id
+        admin_b_id = admin_b.id
+        db.session.commit()
+
+    with client_platform.session_transaction() as sess:
+        sess["platform_admin_id"] = str(platform_admin.id)
+
+    # 1. Platform saves baseline m1 for otp/sms
+    r_m1 = client_platform.post(
+        "/platform/templates",
+        data={
+            "event_key": "otp",
+            "channel": "sms",
+            "body": "Baseline m1 OTP is {{ otp_code }}",
+            "variant_label": "m1",
+        },
+        follow_redirects=True,
+    )
+    assert r_m1.status_code == 200
+    assert b"Baseline m1 OTP" in r_m1.data
+
+    # 2. Platform proposes m1.1 specifically for Org A -> stays awaiting_tenant_approval
+    r_prop_a = client_platform.post(
+        "/platform/templates",
+        data={
+            "org_id": str(org_a.id),
+            "event_key": "otp",
+            "channel": "sms",
+            "variant_label": "m1.1",
+            "body": "Org A custom m1.1 OTP: {{ otp_code }}",
+        },
+        follow_redirects=True,
+    )
+    assert r_prop_a.status_code == 200
+    assert b"Tenant Admin approves it" in r_prop_a.data
+
+    with app.app_context(), tenant_context(org_a.id):
+        # Still resolves m1 until Tenant A explicitly approves
+        assert "Baseline m1" in template_service.resolve_template(org_a.id, "otp", "sms").body
+        req_a = MessageTemplateRequest.query.filter_by(organization_id=org_a.id, event_key="otp", channel="sms").first()
+        assert req_a is not None and req_a.status == "awaiting_tenant_approval"
+        req_a_id = req_a.id
+
+    # Cross-tenant isolation: Org B cannot approve Org A's proposal
+    with client_b.session_transaction() as sess:
+        sess["_user_id"] = str(admin_b_id)
+    assert client_b.post(f"/admin/templates/requests/{req_a_id}/tenant-approve").status_code == 404
+
+    # 3. Tenant A approves m1.1 on /admin/templates -> activates m1.1 for Org A only
+    with client_a.session_transaction() as sess:
+        sess["_user_id"] = str(admin_a_id)
+    view_a = client_a.get("/admin/templates")
+    assert b"Message Changes Awaiting Your Tenant Approval" in view_a.data
+
+    app_a = client_a.post(
+        f"/admin/templates/requests/{req_a_id}/tenant-approve",
+        follow_redirects=True,
+    )
+    assert app_a.status_code == 200
+    assert b"m1.1" in app_a.data
+
+    # 4. Org B creates its own variant m1.2 via request + platform approval -> m1, m1.1, m1.2 all coexist cleanly
+    with client_b.session_transaction() as sess:
+        sess["_user_id"] = str(admin_b_id)
+    client_b.post(
+        "/admin/templates",
+        data={
+            "event_key": "otp",
+            "channel": "sms",
+            "variant_label": "m1.2",
+            "body": "Org B variant m1.2 OTP: {{ otp_code }}",
+        },
+        follow_redirects=True,
+    )
+    with app.app_context(), tenant_context(org_b.id):
+        req_b = MessageTemplateRequest.query.filter_by(organization_id=org_b.id, event_key="otp", channel="sms").first()
+        req_b_id = req_b.id
+    client_platform.post(f"/platform/templates/requests/{req_b_id}/approve", follow_redirects=True)
+
+    with app.app_context():
+        assert template_service.resolve_template(org_a.id, "otp", "sms").variant_label == "m1.1"
+        assert template_service.resolve_template(org_b.id, "otp", "sms").variant_label == "m1.2"
+        assert template_service.resolve_template(None, "otp", "sms").variant_label == "m1"
+
+    pf_page = client_platform.get("/platform/templates")
+    assert pf_page.status_code == 200
+    assert b"m1.1" in pf_page.data
+    assert b"m1.2" in pf_page.data
+    assert b"Update Existing Message" in pf_page.data
+    assert b"Create New Event / Custom Message" in pf_page.data
+
+    # 5. Tenant Admin explicitly switches between 'update_existing' and 'request_new'
+    with client_a.session_transaction() as sess:
+        sess["_user_id"] = str(admin_a_id)
+
+    tpl_page = client_a.get("/admin/templates")
+    assert tpl_page.status_code == 200
+    assert b"Update Existing Message" in tpl_page.data
+    assert b"Request New Event / Custom Message" in tpl_page.data
+
+    # Submitting request_new with empty custom_event_key fails cleanly
+    empty_new = client_a.post(
+        "/admin/templates",
+        data={"request_mode": "request_new", "custom_event_key": "", "channel": "email", "body": "Hi"},
+        follow_redirects=True,
+    )
+    assert empty_new.status_code == 200
+    assert b"Please enter a New System Event Key" in empty_new.data
+
+    # Submitting request_new with a brand-new event creates a custom request cleanly
+    ok_new = client_a.post(
+        "/admin/templates",
+        data={
+            "request_mode": "request_new",
+            "custom_event_key": "gear_rental_reminder",
+            "channel": "email",
+            "subject": "Gear Rental Checklist for {{ trek_name }}",
+            "body": "Hi {{ first_name }}, remember crampons for {{ trek_name }}.",
+        },
+        follow_redirects=True,
+    )
+    assert ok_new.status_code == 200
+    assert b"gear_rental_reminder" in ok_new.data

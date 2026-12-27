@@ -186,6 +186,7 @@ def mark_domain_verified(domain: Domain, platform_admin: PlatformAdmin) -> Domai
 def list_organizations_with_counts() -> List[Dict[str, Any]]:
     """Returns all organizations with primary domain, user counts, and booking counts."""
     with tenant_bypass():
+        db.session.expire_all()
         orgs = Organization.query.order_by(Organization.created_at.desc()).all()
         results = []
         for org in orgs:
@@ -197,6 +198,8 @@ def list_organizations_with_counts() -> List[Dict[str, Any]]:
                 "primary_domain": primary_dom,
                 "users_count": users_count,
                 "bookings_count": bookings_count,
+                "is_route_verified": org.is_route_verified,
+                "razorpay_route_account_id": org.razorpay_route_account_id,
             })
         return results
 
@@ -321,6 +324,11 @@ def init_live_tenants() -> Dict[str, Any]:
                 org0.created_by_platform_admin_id = creator.id
             db.session.flush()
 
+        t0_route_env = os.environ.get("TENANT_ZERO_ROUTE_ACCOUNT_ID", "").strip()
+        if t0_route_env and not org0.razorpay_route_account_id:
+            org0.razorpay_route_account_id = t0_route_env
+            db.session.flush()
+
         _ensure_domain(org0.id, t0_prod_domain, is_primary=True)
         _ensure_domain(org0.id, t0_local_domain, is_primary=False)
         rbac_service.seed_starter_roles(org0)
@@ -352,6 +360,11 @@ def init_live_tenants() -> Dict[str, Any]:
             org1.theme = "glacier_obsidian"
             if not org1.created_by_platform_admin_id:
                 org1.created_by_platform_admin_id = creator.id
+            db.session.flush()
+
+        t1_route_env = os.environ.get("TENANT_ONE_ROUTE_ACCOUNT_ID", "").strip()
+        if t1_route_env and not org1.razorpay_route_account_id:
+            org1.razorpay_route_account_id = t1_route_env
             db.session.flush()
 
         _ensure_domain(org1.id, t1_prod_domain, is_primary=True)
@@ -607,6 +620,34 @@ def seed_recruiter_demo() -> Dict[str, Any]:
                     description="An exhilarating high altitude adventure crossing Chang Ma and Mankorma basecamps.",
                 )
                 db.session.add(trek1_2)
+
+        # 5. Seed baseline Platform <-> Agency commercial contracts and connect threads idempotently
+        from app.models.agency_platform import AgencyContract, AgencyDiscussionThread
+        from app.services import contract_connect_service
+
+        for target_org in (org0, org1):
+            with tenant_context(target_org.id):
+                if AgencyContract.query.filter_by(organization_id=target_org.id).count() == 0:
+                    contract_connect_service.create_contract(
+                        target_org.id,
+                        title=f"{target_org.name} Platform Master Services Agreement",
+                        subscription_tier=target_org.subscription_tier or "enterprise",
+                        billing_mode="plan",
+                        billing_cycle="monthly",
+                        initial_status="active",
+                        commercial_terms="Standard multi-tenant SLA (99.90% uptime), monthly GST invoicing, and automated payout settlement.",
+                    )
+                if AgencyDiscussionThread.query.filter_by(organization_id=target_org.id).count() == 0:
+                    contract_connect_service.create_thread(
+                        target_org.id,
+                        subject=f"Onboarding & Billing Schedule Alignment — {target_org.name}",
+                        category="general",
+                        priority="normal",
+                        initial_message="Welcome to the Platform Connect Hub! Use this thread anytime to discuss billing details, contract clauses, or technical support.",
+                        opened_by_role="platform_admin",
+                        opened_by_name="Platform Operator",
+                        opened_by_email="superadmin@platform.com",
+                    )
 
         db.session.commit()
 

@@ -40,7 +40,11 @@
                 <span class="badge bg-info text-dark">{{ tpl.layout_style or 'accordion' }}</span>
               </div>
               {% if tpl.is_premium and not item.is_unlocked %}
-                <span class="badge bg-warning text-dark">Premium ₹{{ tpl.price }}</span>
+                {% if item.pending_purchase %}
+                  <span class="badge bg-info text-dark">Payment Pending</span>
+                {% else %}
+                  <span class="badge bg-warning text-dark">Premium ₹{{ tpl.price }}</span>
+                {% endif %}
               {% else %}
                 <span class="badge bg-success">Unlocked</span>
               {% endif %}
@@ -65,10 +69,17 @@
                   <button type="submit" class="btn btn-primary">Copy to Trek</button>
                 </div>
               </form>
+              {% elif item.pending_purchase %}
+              <div class="mt-2 d-grid gap-1">
+                <a href="{{ url_for('admin.itinerary_template_checkout', purchase_id=item.pending_purchase.id) }}" class="btn btn-sm btn-warning fw-semibold w-100">
+                  Complete Payment &amp; Unlock (₹{{ tpl.price }})
+                </a>
+                <span class="text-muted text-center" style="font-size: 0.72rem;">Order: <code>{{ item.pending_purchase.razorpay_order_id }}</code></span>
+              </div>
               {% else %}
               <form method="POST" action="{{ url_for('admin.itinerary_template_purchase', id=tpl.id) }}" class="mt-2">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                <button type="submit" class="btn btn-sm btn-outline-warning w-100">Purchase for ₹{{ tpl.price }}</button>
+                <button type="submit" class="btn btn-sm btn-outline-warning w-100">Purchase &amp; Unlock for ₹{{ tpl.price }}</button>
               </form>
               {% endif %}
             </div>

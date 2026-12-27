@@ -102,6 +102,11 @@
                 </a>
             </li>
             {% endif %}
+            <li>
+                <a href="{{ url_for('staff.platform_help') }}" class="nav-link {% if 'platform_help' in request.endpoint %}active bg-success{% else %}text-white{% endif %}">
+                    <i class="bi bi-life-preserver me-1"></i> Platform Helpdesk
+                </a>
+            </li>
         </ul>
     </div>
     

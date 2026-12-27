@@ -1,0 +1,444 @@
+{% extends "platform/base_platform.html" %}
+
+{% block title %}Contracts &amp; Agency Connect — Platform Console{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+  <div>
+    <h2 class="fw-bold mb-1">Agency Contracts &amp; Connect Hub</h2>
+    <p class="text-muted mb-0">Central control plane to issue, sign-off, sync billing terms, download PDFs, and discuss issues with any agency.</p>
+  </div>
+  <div class="d-flex gap-2">
+    <button class="btn btn-platform btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#platformNewContractCollapse">
+      <i class="bi bi-plus-circle me-1"></i>New Agency Contract
+    </button>
+    <a href="#connect-inbox" class="btn btn-outline-primary btn-sm">
+      <i class="bi bi-chat-dots me-1"></i>Discussions Inbox
+      {% if open_threads_count > 0 %}
+        <span class="badge bg-danger ms-1">{{ open_threads_count }}</span>
+      {% endif %}
+    </a>
+  </div>
+</div>
+
+<!-- KPI Summary Strip -->
+<div class="row g-3 mb-4">
+  <div class="col-md-3">
+    <div class="card p-3 h-100">
+      <div class="small text-muted">Total Contracts</div>
+      <div class="h4 fw-bold mb-0">{{ total_contracts_count }}</div>
+      <div class="small text-muted">Across all organizations</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card p-3 h-100 border-success-subtle">
+      <div class="small text-muted">Active Contracts</div>
+      <div class="h4 fw-bold text-success mb-0">{{ active_contracts_count }}</div>
+      <div class="small text-muted">Synced with billing accounts</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card p-3 h-100 border-warning-subtle">
+      <div class="small text-muted">Pending Agency Sign-Off</div>
+      <div class="h4 fw-bold text-warning mb-0">{{ pending_contracts_count }}</div>
+      <div class="small text-muted">Awaiting tenant admin acceptance</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card p-3 h-100 border-primary-subtle">
+      <div class="small text-muted">Open Agency Threads</div>
+      <div class="h4 fw-bold {{ 'text-danger' if open_threads_count > 0 else 'text-success' }} mb-0">{{ open_threads_count }}</div>
+      <div class="small text-muted">Billing, contract &amp; KYC discussions</div>
+    </div>
+  </div>
+</div>
+
+<!-- Filter Bar -->
+<div class="card mb-4">
+  <div class="card-body py-2 px-3">
+    <form method="GET" action="{{ url_for('platform.platform_contracts') }}" class="row g-2 align-items-center">
+      <div class="col-md-4">
+        <select name="org_id" class="form-select form-select-sm">
+          <option value="">All Agencies / Organizations</option>
+          {% for o in orgs %}
+            <option value="{{ o.id }}" {{ 'selected' if selected_org_id == (o.id|string) else '' }}>{{ o.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <select name="status" class="form-select form-select-sm">
+          <option value="">All Contract Statuses</option>
+          {% for st in ('active', 'pending_acceptance', 'draft', 'superseded', 'terminated', 'expired') %}
+            <option value="{{ st }}" {{ 'selected' if status_filter == st else '' }}>{{ st|replace('_', ' ')|title }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-auto d-flex gap-2">
+        <button type="submit" class="btn btn-sm btn-primary">Filter</button>
+        {% if selected_org_id or status_filter %}
+          <a href="{{ url_for('platform.platform_contracts') }}" class="btn btn-sm btn-outline-secondary">Reset</a>
+        {% endif %}
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Collapsible New Contract Form -->
+<div class="collapse mb-4" id="platformNewContractCollapse">
+  <div class="card border-primary-subtle shadow-sm">
+    <div class="card-header bg-white py-3 fw-bold">
+      <i class="bi bi-file-earmark-plus me-2 text-primary"></i>Create &amp; Issue Contract to Organization
+    </div>
+    <div class="card-body">
+      <form method="POST" action="{{ url_for('platform.platform_contracts') }}" class="row g-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <input type="hidden" name="form_kind" value="contract"/>
+        <div class="col-md-4">
+          <label class="form-label small fw-semibold">Target Organization</label>
+          <select name="organization_id" class="form-select form-select-sm" required>
+            {% for o in orgs %}
+              <option value="{{ o.id }}" {{ 'selected' if selected_org_id == (o.id|string) else '' }}>{{ o.name }} ({{ o.subscription_tier|title }})</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small fw-semibold">Contract Title</label>
+          <input type="text" name="title" class="form-control form-control-sm" value="SaaS Platform &amp; Revenue Agreement" required>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Plan Tier</label>
+          <select name="subscription_tier" class="form-select form-select-sm">
+            {% for tk in ('starter', 'growth', 'enterprise', 'custom') %}
+              <option value="{{ tk }}" {{ 'selected' if tk == 'enterprise' else '' }}>{{ tk|title }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Billing Mode</label>
+          <select name="billing_mode" class="form-select form-select-sm">
+            <option value="plan">plan</option>
+            <option value="postpaid">postpaid</option>
+            <option value="prepaid">prepaid</option>
+          </select>
+        </div>
+
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Billing Cycle</label>
+          <select name="billing_cycle" class="form-select form-select-sm">
+            {% for ck, clabel in billing_cycle_labels.items() %}
+              <option value="{{ ck }}">{{ clabel }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Monthly Rent (₹)</label>
+          <input type="number" step="0.01" name="monthly_rent" value="4999.00" class="form-control form-control-sm" required>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Feature Fee (₹)</label>
+          <input type="number" step="0.01" name="feature_addon_fee" value="0.00" class="form-control form-control-sm">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Setup Fee (₹)</label>
+          <input type="number" step="0.01" name="setup_fee" value="0.00" class="form-control form-control-sm">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Commission (%)</label>
+          <input type="number" step="0.01" min="0" max="100" name="platform_commission_pct" value="2.50" class="form-control form-control-sm">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Quota (Units/mo)</label>
+          <input type="number" min="0" name="monthly_quota_units" value="10000" class="form-control form-control-sm">
+        </div>
+
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Due Day (1-28)</label>
+          <input type="number" min="1" max="28" name="payment_due_day" value="5" class="form-control form-control-sm">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Start Date</label>
+          <input type="date" name="start_date" value="{{ today_str }}" class="form-control form-control-sm" required>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">End Date (Optional)</label>
+          <input type="date" name="end_date" class="form-control form-control-sm">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">SLA Uptime (%)</label>
+          <input type="number" step="0.01" min="50" max="100" name="sla_uptime_pct" value="99.90" class="form-control form-control-sm">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Notice (Days)</label>
+          <input type="number" min="0" name="notice_period_days" value="30" class="form-control form-control-sm">
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Initial Action</label>
+          <select name="initial_status" class="form-select form-select-sm">
+            <option value="pending_acceptance" selected>Send for Sign-Off</option>
+            <option value="active">Activate &amp; Sync Now</option>
+            <option value="draft">Save Draft</option>
+          </select>
+        </div>
+
+        <div class="col-md-8">
+          <label class="form-label small fw-semibold">Commercial Terms &amp; Special Clauses</label>
+          <textarea name="commercial_terms" rows="2" class="form-control form-control-sm" placeholder="Custom settlement cycle, domain SLA, messaging quota overage rules..."></textarea>
+        </div>
+        <div class="col-md-4 d-flex flex-column justify-content-end gap-1">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="autopay_required" id="pfContractAutopay">
+            <label class="form-check-label small" for="pfContractAutopay">Autopay Mandate Required</label>
+          </div>
+          <div class="form-check mb-2">
+            <input class="form-check-input" type="checkbox" name="auto_renew" id="pfContractAutoRenew" checked>
+            <label class="form-check-label small" for="pfContractAutoRenew">Auto-Renew on Expiry</label>
+          </div>
+          <button type="submit" class="btn btn-sm btn-primary">Create Contract</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<!-- Contracts Ledger -->
+<div class="card mb-4">
+  <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+    <h5 class="fw-semibold mb-0">All Agency Contracts</h5>
+    <span class="small text-muted">{{ contracts|length }} shown</span>
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0 small">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">Contract #</th>
+            <th>Agency</th>
+            <th>Title</th>
+            <th>Tier / Mode</th>
+            <th>Rent + Add-on</th>
+            <th>Commission</th>
+            <th>Term</th>
+            <th>Status</th>
+            <th>Sign-Off</th>
+            <th class="pe-3">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in contracts %}
+          <tr>
+            <td class="ps-3"><code>{{ c.contract_number }}</code></td>
+            <td>
+              <a href="{{ url_for('platform.organization_detail', id=c.organization_id) }}#agency-contract" class="fw-semibold text-decoration-none">
+                {{ c.organization.name if c.organization else c.organization_id }}
+              </a>
+            </td>
+            <td>{{ c.title }}</td>
+            <td>{{ c.subscription_tier|title }} / <code>{{ c.billing_mode }}</code> ({{ c.billing_cycle }})</td>
+            <td>₹{{ "%.2f"|format(c.monthly_rent) }} + ₹{{ "%.2f"|format(c.feature_addon_fee) }}</td>
+            <td>{{ "%.2f"|format(c.platform_commission_pct) }}%</td>
+            <td>{{ c.start_date.strftime('%Y-%m-%d') }} &rarr; {{ c.end_date.strftime('%Y-%m-%d') if c.end_date else 'Evergreen' }}</td>
+            <td>
+              <span class="badge bg-{{ 'success' if c.status == 'active' else ('warning text-dark' if c.status == 'pending_acceptance' else ('secondary' if c.status in ('draft', 'superseded') else 'danger')) }}">
+                {{ c.status|replace('_', ' ') }}
+              </span>
+            </td>
+            <td>
+              {% if c.accepted_at %}
+                {{ c.accepted_by_name or 'Accepted' }}<div class="text-muted">{{ c.accepted_at.strftime('%Y-%m-%d') }}</div>
+              {% elif c.status == 'pending_acceptance' %}
+                <span class="text-warning">Awaiting agency</span>
+              {% else %}
+                —
+              {% endif %}
+            </td>
+            <td class="pe-3">
+              <div class="d-flex flex-wrap gap-1">
+                <a href="{{ url_for('platform.platform_contract_pdf', contract_id=c.id) }}" class="btn btn-sm btn-outline-secondary">PDF</a>
+                {% if c.status == 'draft' %}
+                  <form method="POST" action="{{ url_for('platform.organization_contract_action', id=c.organization_id, contract_id=c.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <input type="hidden" name="action" value="send"/>
+                    <input type="hidden" name="next" value="contracts"/>
+                    <button type="submit" class="btn btn-sm btn-outline-primary">Send</button>
+                  </form>
+                {% endif %}
+                {% if c.status in ('draft', 'pending_acceptance') %}
+                  <form method="POST" action="{{ url_for('platform.organization_contract_action', id=c.organization_id, contract_id=c.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <input type="hidden" name="action" value="activate"/>
+                    <input type="hidden" name="next" value="contracts"/>
+                    <button type="submit" class="btn btn-sm btn-outline-success">Activate &amp; Sync</button>
+                  </form>
+                {% endif %}
+                {% if c.status == 'active' %}
+                  <form method="POST" action="{{ url_for('platform.organization_contract_action', id=c.organization_id, contract_id=c.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <input type="hidden" name="action" value="sync_billing"/>
+                    <input type="hidden" name="next" value="contracts"/>
+                    <button type="submit" class="btn btn-sm btn-outline-success">Sync Billing</button>
+                  </form>
+                {% endif %}
+                {% if c.status in ('draft', 'pending_acceptance', 'active') %}
+                  <form method="POST" action="{{ url_for('platform.organization_contract_action', id=c.organization_id, contract_id=c.id) }}" onsubmit="return confirm('Terminate contract {{ c.contract_number }}?');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <input type="hidden" name="action" value="terminate"/>
+                    <input type="hidden" name="next" value="contracts"/>
+                    <button type="submit" class="btn btn-sm btn-outline-danger">Terminate</button>
+                  </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="10" class="text-center py-4 text-muted">No contracts match the selected filters yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Agency Discussions & Issue Inbox -->
+<div id="connect-inbox" class="card">
+  <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+    <div>
+      <h5 class="fw-semibold mb-0"><i class="bi bi-chat-square-dots me-2 text-primary"></i>Agency Discussions &amp; Issue Resolution Inbox</h5>
+      <small class="text-muted">All open and resolved threads across agencies.</small>
+    </div>
+    <span class="badge bg-{{ 'danger' if open_threads_count > 0 else 'success' }}">{{ open_threads_count }} open</span>
+  </div>
+  <div class="card-body">
+    <div class="border rounded p-3 bg-light mb-4">
+      <h6 class="fw-bold mb-2">Start New Discussion with an Agency</h6>
+      <form method="POST" action="{{ url_for('platform.platform_contracts') }}" class="row g-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <input type="hidden" name="form_kind" value="thread"/>
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold">Agency</label>
+          <select name="organization_id" class="form-select form-select-sm" required>
+            {% for o in orgs %}
+              <option value="{{ o.id }}" {{ 'selected' if selected_org_id == (o.id|string) else '' }}>{{ o.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold">Subject</label>
+          <input type="text" name="subject" class="form-control form-control-sm" placeholder="e.g. Contract renewal / Payout review" required>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Category</label>
+          <select name="category" class="form-select form-select-sm">
+            {% for cat_k, cat_label in thread_category_labels.items() %}
+              <option value="{{ cat_k }}">{{ cat_label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Priority</label>
+          <select name="priority" class="form-select form-select-sm">
+            <option value="low">Low</option>
+            <option value="normal" selected>Normal</option>
+            <option value="high">High</option>
+            <option value="urgent">Urgent</option>
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Contract (Optional)</label>
+          <select name="contract_id" class="form-select form-select-sm">
+            <option value="">None</option>
+            {% for c in contracts %}
+              <option value="{{ c.id }}">{{ c.contract_number }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-10">
+          <input type="text" name="message" class="form-control form-control-sm" placeholder="Message to agency administrator..." required>
+        </div>
+        <div class="col-md-2 d-grid">
+          <button type="submit" class="btn btn-sm btn-primary">Send Message</button>
+        </div>
+      </form>
+    </div>
+
+    {% if threads %}
+      <div class="d-flex flex-column gap-3">
+        {% for th in threads %}
+          <div class="border rounded p-3">
+            <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 pb-2 border-bottom">
+              <div>
+                <div class="fw-bold">
+                  <code>{{ th.thread_number }}</code>
+                  &bull;
+                  <a href="{{ url_for('platform.organization_detail', id=th.organization_id) }}#agency-connect" class="text-decoration-none">
+                    {{ th.organization.name if th.organization else th.organization_id }}
+                  </a>
+                  &mdash; {{ th.subject }}
+                </div>
+                <div class="small text-muted d-flex flex-wrap gap-2 mt-1">
+                  <span class="badge bg-light text-dark border">{{ thread_category_labels.get(th.category, th.category) }}</span>
+                  <span class="badge bg-{{ 'danger' if th.priority in ('high', 'urgent') else 'secondary' }}">{{ th.priority|upper }}</span>
+                  <span class="badge bg-{{ 'success' if th.status in ('resolved', 'closed') else ('warning text-dark' if th.status == 'awaiting_agency' else 'primary') }}">
+                    {{ thread_status_labels.get(th.status, th.status) }}
+                  </span>
+                  {% if th.contract %}
+                    <span class="badge bg-info-subtle text-info border border-info-subtle">Contract {{ th.contract.contract_number }}</span>
+                  {% endif %}
+                  <span>Started by {{ th.opened_by_name }} ({{ 'Platform' if th.opened_by_role == 'platform_admin' else ('Agency Staff' if th.opened_by_role == 'staff' else 'Agency Admin') }})</span>
+                </div>
+              </div>
+              <form method="POST" action="{{ url_for('platform.organization_connect_status', id=th.organization_id, thread_id=th.id) }}" class="d-flex gap-1 align-items-center">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <input type="hidden" name="next" value="contracts"/>
+                <select name="status" class="form-select form-select-sm" style="width: auto;">
+                  {% for st_k, st_label in thread_status_labels.items() %}
+                    <option value="{{ st_k }}" {{ 'selected' if th.status == st_k else '' }}>{{ st_label }}</option>
+                  {% endfor %}
+                </select>
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Update</button>
+              </form>
+            </div>
+
+            <div class="my-3 d-flex flex-column gap-2" style="max-height: 240px; overflow-y: auto;">
+              {% for m in th.messages %}
+                <div class="p-2 rounded small {{ 'bg-warning-subtle border border-warning-subtle' if m.is_internal_note else ('bg-primary-subtle ms-4' if m.sender_role == 'platform_admin' else ('bg-success-subtle border me-4' if m.sender_role == 'staff' else 'bg-light border me-4')) }}">
+                  <div class="d-flex justify-content-between align-items-center mb-1">
+                    <strong>
+                      {{ m.sender_name }}
+                      {% if m.is_internal_note %}
+                        <span class="badge bg-warning text-dark ms-1">Internal Operator Note</span>
+                      {% else %}
+                        <span class="text-muted fw-normal">({{ 'Platform' if m.sender_role == 'platform_admin' else ('Agency Staff' if m.sender_role == 'staff' else 'Agency Admin') }})</span>
+                      {% endif %}
+                    </strong>
+                    <span class="text-muted" style="font-size: 0.75rem;">{{ m.created_at.strftime('%Y-%m-%d %H:%M UTC') if m.created_at else '' }}</span>
+                  </div>
+                  <div style="white-space: pre-wrap;">{{ m.body }}</div>
+                </div>
+              {% endfor %}
+            </div>
+
+            <form method="POST" action="{{ url_for('platform.organization_connect_reply', id=th.organization_id, thread_id=th.id) }}" class="row g-2 align-items-center">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+              <input type="hidden" name="next" value="contracts"/>
+              <div class="col-md-7">
+                <input type="text" name="body" class="form-control form-control-sm" placeholder="Reply to {{ th.organization.name if th.organization else 'Agency' }}..." required>
+              </div>
+              <div class="col-md-3">
+                <div class="form-check">
+                  <input class="form-check-input" type="checkbox" name="is_internal_note" id="pfIntNote_{{ th.id }}">
+                  <label class="form-check-label small text-muted" for="pfIntNote_{{ th.id }}">Internal Note Only</label>
+                </div>
+              </div>
+              <div class="col-md-2 d-grid">
+                <button type="submit" class="btn btn-sm btn-primary">Send Reply</button>
+              </div>
+            </form>
+          </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="text-muted text-center py-3 mb-0 small">No discussion threads found.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

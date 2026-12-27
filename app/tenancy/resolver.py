@@ -82,6 +82,7 @@ def resolve_tenant():
             "/static",
             "/monitoring",
             "/organizations",
+            "/contracts",
             "/backups",
             "/audit-logs",
             "/domains",
@@ -93,7 +94,7 @@ def resolve_tenant():
     # Tenant host: /platform/* routes and platform control plane routes return 404
     if any(
         request.path.startswith(p)
-        for p in ("/platform", "/organizations", "/monitoring", "/backups", "/audit-logs", "/domains")
+        for p in ("/platform", "/organizations", "/contracts", "/monitoring", "/backups", "/audit-logs", "/domains")
     ):
         abort(404)
 

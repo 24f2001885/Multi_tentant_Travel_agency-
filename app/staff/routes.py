@@ -15,7 +15,14 @@ from app.auth.decorators import (
 from app.extensions import db
 from app.models import Booking, User, Trek, TrekItineraryDay, ItineraryElement, TrekMedia
 from app.services.trek_service import ALLOWED_TRANSITIONS, InvalidTransitionError, transition_status
-from app.services import history_service, trek_service, itinerary_service, media_service, id_codec
+from app.services import (
+    contract_connect_service,
+    history_service,
+    id_codec,
+    itinerary_service,
+    media_service,
+    trek_service,
+)
 from app.staff import staff_bp
 from app.staff.forms import TrekSlotStatusForm, StaffTrekCreateForm
 from app.trekker.forms import ProfilePictureForm
@@ -631,3 +638,103 @@ def staff_media_delete(trek_id, media_id):
     db.session.commit()
     flash("Image deleted.", "info")
     return redirect(url_for("staff.trek_content", trek_id=g.trek.id))
+
+
+# Dedicated Staff -> Platform Helpdesk & Issue Escalation (P29)
+@staff_bp.route("/platform-help", methods=["GET"])
+@login_required
+@role_required("staff")
+@approved_staff_required
+def platform_help():
+    status_filter = (request.args.get("status") or "").strip().lower() or None
+    threads = contract_connect_service.list_staff_threads(g.organization.id, status=status_filter)
+    open_count = sum(1 for t in threads if t.status in ("open", "awaiting_agency", "awaiting_platform"))
+    return render_template(
+        "staff/platform_help.html",
+        threads=threads,
+        open_count=open_count,
+        status_filter=status_filter or "",
+        staff_category_labels=contract_connect_service.STAFF_CATEGORY_LABELS,
+        thread_category_labels=contract_connect_service.THREAD_CATEGORY_LABELS,
+        thread_status_labels=contract_connect_service.THREAD_STATUS_LABELS,
+    )
+
+
+@staff_bp.route("/platform-help/threads", methods=["POST"])
+@login_required
+@role_required("staff")
+@approved_staff_required
+def create_platform_help_thread():
+    cat = (request.form.get("category") or "technical_issue").strip().lower()
+    if cat not in contract_connect_service.STAFF_ALLOWED_CATEGORIES:
+        cat = "technical_issue"
+    try:
+        thread = contract_connect_service.create_thread(
+            g.organization.id,
+            subject=request.form.get("subject", ""),
+            category=cat,
+            priority=request.form.get("priority", "normal"),
+            initial_message=request.form.get("message", ""),
+            opened_by_role="staff",
+            opened_by_name=current_user.name or current_user.email or "Agency Staff",
+            opened_by_email=current_user.email,
+            sender_user_id=current_user.id,
+        )
+        db.session.commit()
+        flash(
+            f"Issue {thread.thread_number} sent directly to the Platform Team and shared with your Agency Admin.",
+            "success",
+        )
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("staff.platform_help"))
+
+
+@staff_bp.route("/platform-help/threads/<uuid:thread_id>/reply", methods=["POST"])
+@login_required
+@role_required("staff")
+@approved_staff_required
+def reply_platform_help_thread(thread_id: uuid.UUID):
+    thread = contract_connect_service.get_thread_for_org(thread_id, g.organization.id)
+    if thread is None or not contract_connect_service.is_thread_staff_accessible(thread):
+        abort(404)
+    try:
+        contract_connect_service.post_message(
+            thread.id,
+            g.organization.id,
+            sender_role="staff",
+            sender_name=current_user.name or current_user.email or "Agency Staff",
+            sender_email=current_user.email,
+            body=request.form.get("body", ""),
+            sender_user_id=current_user.id,
+            is_internal_note=False,
+        )
+        db.session.commit()
+        flash(f"Reply posted on {thread.thread_number}.", "success")
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("staff.platform_help"))
+
+
+@staff_bp.route("/platform-help/threads/<uuid:thread_id>/status", methods=["POST"])
+@login_required
+@role_required("staff")
+@approved_staff_required
+def update_platform_help_status(thread_id: uuid.UUID):
+    thread = contract_connect_service.get_thread_for_org(thread_id, g.organization.id)
+    if thread is None or not contract_connect_service.is_thread_staff_accessible(thread):
+        abort(404)
+    requested = (request.form.get("status") or "resolved").strip().lower()
+    if requested not in ("resolved", "open"):
+        flash("Staff can mark an issue as Resolved or reopen it.", "warning")
+        return redirect(url_for("staff.platform_help"))
+    try:
+        contract_connect_service.update_thread_status(thread.id, g.organization.id, requested)
+        db.session.commit()
+        flash(f"Issue {thread.thread_number} updated to '{requested}'.", "success")
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("staff.platform_help"))

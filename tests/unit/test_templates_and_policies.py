@@ -150,6 +150,46 @@ def test_policy_versioning_and_acceptance_ledger(app, org_a):
         assert "privacy" in accepted_types
 
 
+def test_policy_independent_tenants_restore_and_never_delete(app, org_a, org_b):
+    with app.app_context():
+        # Platform defaults keep every version intact
+        gd1 = policy_service.publish_policy(None, "refund", "Global Refund v1", "Platform refund v1")
+        gd2 = policy_service.publish_policy(None, "refund", "Global Refund v2", "Platform refund v2")
+        db.session.commit()
+        assert (gd1.version, gd2.version) == (1, 2)
+        assert len(policy_service.list_policy_history(None, "refund")) == 2
+
+        with tenant_context(org_a.id):
+            a1 = policy_service.publish_policy(org_a.id, "refund", "Org A Refund v1", "Org A rules v1")
+            a2 = policy_service.publish_policy(org_a.id, "refund", "Org A Refund v2", "Org A rules v2")
+            db.session.commit()
+            assert (a1.version, a2.version) == (1, 2)
+
+            # Restoring v1 creates v3; v1 and v2 remain preserved
+            a3 = policy_service.restore_policy_version(org_a.id, a1.id)
+            db.session.commit()
+            assert a3.version == 3
+            assert a3.body == "Org A rules v1"
+            history_a = policy_service.list_policy_history(org_a.id, "refund")
+            assert [p.version for p in history_a] == [3, 2, 1]
+
+        # Org B remains isolated and unaffected by Org A's policies
+        with tenant_context(org_b.id):
+            assert policy_service.resolve_policy(org_b.id, "refund").id == gd2.id
+            assert policy_service.list_policy_history(org_b.id, "refund") == []
+            import pytest
+
+            with pytest.raises(ValueError, match="not found"):
+                policy_service.restore_policy_version(org_b.id, a1.id)
+
+        # Reverting Org A back to platform default preserves all 3 saved agency versions
+        with tenant_context(org_a.id):
+            policy_service.revert_to_platform_default(org_a.id, "refund")
+            db.session.commit()
+            assert policy_service.resolve_policy(org_a.id, "refund").id == gd2.id
+            assert len(policy_service.list_policy_history(org_a.id, "refund")) == 3
+
+
 def test_custom_template_creation_and_matrix(app, org_a):
     with app.app_context(), tenant_context(org_a.id):
         plat_custom = template_service.save_template(
@@ -253,3 +293,81 @@ def test_tenant_template_request_review_and_platform_meta_submission(app, org_a,
         assert req.approved_template_id == tpl.id
         assert tpl.meta_status == "pending"
         assert tpl.meta_template_id == "meta_req_77"
+
+
+def test_per_tenant_message_branches_m1_1_m1_2_and_tenant_approval_gate(app, org_a, org_b, make_user):
+    from app.models.organization import Organization
+
+    with app.app_context():
+        creator_id = db.session.get(Organization, org_a.id).created_by_platform_admin_id
+        org_c = Organization(
+            name="Other Default Org",
+            subscription_tier="enterprise",
+            created_by_platform_admin_id=creator_id,
+        )
+        db.session.add(org_c)
+        db.session.commit()
+
+        # Platform base message m1
+        m1 = template_service.save_template(
+            org_id=None,
+            event_key="otp",
+            channel="sms",
+            body="Platform m1 code: {{ otp_code }}",
+        )
+        db.session.commit()
+        assert m1.variant_label == "m1"
+
+        # Tenant 1 branch -> m1.1; Tenant 2 branch -> m1.2; Tenant 3 keeps using m1
+        m1_1 = template_service.save_template(
+            org_id=org_a.id,
+            event_key="otp",
+            channel="sms",
+            body="Tenant A m1.1 OTP: {{ otp_code }}",
+        )
+        m1_2 = template_service.save_template(
+            org_id=org_b.id,
+            event_key="otp",
+            channel="sms",
+            body="Tenant B m1.2 OTP: {{ otp_code }}",
+        )
+        db.session.commit()
+        assert m1_1.variant_label == "m1.1"
+        assert m1_2.variant_label == "m1.2"
+        assert template_service.resolve_template(org_a.id, "otp", "sms").variant_label == "m1.1"
+        assert template_service.resolve_template(org_b.id, "otp", "sms").variant_label == "m1.2"
+        assert template_service.resolve_template(org_c.id, "otp", "sms").variant_label == "m1"
+
+        # Platform-proposed edit for Tenant A enters awaiting_tenant_approval and CANNOT activate without Tenant Admin approval
+        with tenant_context(org_a.id):
+            admin_a = make_user(org_a, role="admin", email="m1_1_admin_a@example.com")
+            admin_a_id = admin_a.id
+
+        prop = template_service.propose_template_change_for_tenant(
+            org_id=org_a.id,
+            admin_id=None,
+            event_key="otp",
+            channel="sms",
+            subject=None,
+            body="Tenant A m1.1 updated wording: {{ otp_code }}",
+        )
+        db.session.commit()
+        assert prop.status == "awaiting_tenant_approval"
+        # Active message MUST still be old m1.1 until tenant approves
+        assert "Tenant A m1.1 OTP:" in template_service.resolve_template(org_a.id, "otp", "sms").body
+
+        import pytest
+
+        with pytest.raises(ValueError, match="awaiting Tenant Admin approval"):
+            template_service.approve_template_change_request(prop)
+
+        activated = template_service.tenant_approve_template_request(
+            prop, org_a.id, tenant_user_id=admin_a_id
+        )
+        db.session.commit()
+        assert prop.status == "approved"
+        assert activated.variant_label == "m1.1"
+        assert activated.version == 2
+        assert "updated wording" in template_service.resolve_template(org_a.id, "otp", "sms").body
+        # Other tenants remain unaffected
+        assert template_service.resolve_template(org_c.id, "otp", "sms").variant_label == "m1"

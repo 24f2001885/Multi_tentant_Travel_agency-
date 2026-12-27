@@ -4,8 +4,23 @@
 
 {% block content %}
 <div class="container-fluid py-3">
-      <h2 class="mb-1">Messaging Usage, Platform Rent, Invoices &amp; API Keys</h2>
-      <p class="text-muted mb-3">Statement for <strong>{{ statement.period }}</strong> ({{ statement.account.billing_mode | upper }} mode).</p>
+      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+        <h2 class="mb-0">Messaging Usage, Platform Rent, Invoices &amp; API Keys</h2>
+        <a href="{{ url_for('admin.platform_connect_hub') }}" class="btn btn-sm btn-outline-primary">
+          <i class="bi bi-file-earmark-text me-1"></i>Contract &amp; Discuss Billing
+          {% if pending_contracts %}
+            <span class="badge bg-warning text-dark ms-1">Sign-Off Pending</span>
+          {% elif open_thread_count is defined and open_thread_count > 0 %}
+            <span class="badge bg-danger ms-1">{{ open_thread_count }} open</span>
+          {% endif %}
+        </a>
+      </div>
+      <p class="text-muted mb-3">
+        Statement for <strong>{{ statement.period }}</strong> ({{ statement.account.billing_mode | upper }} mode).
+        {% if active_contract %}
+          Governed by active contract <code>{{ active_contract.contract_number }}</code> ({{ active_contract.billing_cycle|title }}, {{ "%.2f"|format(active_contract.platform_commission_pct) }}% commission).
+        {% endif %}
+      </p>
 
       <div class="alert alert-info mb-4 small" role="alert">
         <strong>Plan Mode &amp; Quota Guide:</strong>

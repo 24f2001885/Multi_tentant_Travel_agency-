@@ -1,6 +1,6 @@
 # TECHNICAL DESIGN REPORT v2.1: TMA Platform — Multi-Tenant Trekking Management SaaS
 
-*Companion to Project Definition Report v2.1. Supersedes Technical Design Report v2 (`TMA-Technical-Design-Report-v2.md`). Covers both the delivered post-P14 enhancements (SaaS entitlements, theme loader, OAuth/OTP, layouts/pointers, AWS EC2/Nginx/CI-CD) and the full engineering specification for Phases P15–P23.*
+*Companion to Project Definition Report v2.1. Supersedes Technical Design Report v2 (`TMA-Technical-Design-Report-v2.md`). Covers the delivered post-P14 enhancements, Phases P15–P23, and the post-P23 database/routing/governance additions (P23+ Platform Billing, P24 Itinerary Views & Sample PDFs, P25 Template Requests, P26 DB-Driven Config & DevTools, and P27 Agency Contracts & Two-Way Connect).*
 
 ---
 
@@ -190,6 +190,38 @@
 - `ad_slots` *(platform/tenant configurable placements)*
   - `id` (`UUID`, PK), `organization_id` (`UUID`, FK, NULLABLE — NULL = platform-wide slot config), `placement` (`CHECK IN ('header','sidebar','in_feed','footer')`, NOT NULL), `source_type` (`CHECK IN ('house_promo','sponsored_trek','ad_network')`, NOT NULL), `title` (`VARCHAR(150)`, NULLABLE), `target_url` (`VARCHAR(500)`, NULLABLE), `image_url` (`VARCHAR(500)`, NULLABLE), `sponsored_trek_id` (`INTEGER`, FK → `treks.id`, NULLABLE), `network_slot_code` (`TEXT`, NULLABLE), `is_active` (`BOOLEAN`, NOT NULL, DEFAULT TRUE), `starts_at` / `ends_at` (`TIMESTAMPTZ`, NULLABLE), `created_at` (`TIMESTAMPTZ`)
 
+### 4.10 New — P23 Extension: Platform-to-Tenant Billing Invoices & Autopay
+- `tenant_billing_accounts` *(extended in `p9q0r1s2t3u4`)*:
+  - Adds `monthly_rent` (`NUMERIC(12,2)`), `feature_usage_charge` (`NUMERIC(12,2)`), `autopay_enabled` (`BOOLEAN`), `autopay_reference` (`VARCHAR(120)`, NULLABLE), `payment_due_day` (`INTEGER`, DEFAULT 5), `last_billed_period` (`VARCHAR(16)`, NULLABLE).
+- `platform_tenant_invoices` *(inherits `TenantScopedMixin`)*:
+  - `id` (`UUID`, PK), `organization_id` (`UUID`, FK), `invoice_number` (`VARCHAR(40)`, UNIQUE), `billing_period` (`VARCHAR(16)`), `billing_mode` (`'plan'|'prepaid'|'postpaid'`), `monthly_rent_amount`, `messaging_units`, `messaging_amount`, `feature_usage_amount`, `subtotal_amount`, `gst_amount`, `total_amount`, `paid_amount`, `due_amount`, `due_date` (`DATE`), `status` (`CHECK IN ('pending','autopaid','paid','partial','overdue','void')`), `autopay_deducted` (`BOOLEAN`), `breakdown_json` (`JSON`), `emailed_to`, `emailed_at`, `pdf_path`, `notes`, `created_by_platform_admin_id` (`UUID`, FK → `platform_admins.id`), `created_at`, `updated_at`.
+- `platform_billing_transactions` *(inherits `TenantScopedMixin`)*:
+  - `id` (`UUID`, PK), `organization_id` (`UUID`, FK), `invoice_id` (`UUID`, FK → `platform_tenant_invoices.id`, SET NULL), `transaction_type` (`CHECK IN ('autopay_deduction','manual_payment','credit_topup','invoice_issued','refund_adjustment')`), `payment_method`, `amount` (`NUMERIC(12,2)`), `status` (`CHECK IN ('success','pending','failed')`), `reference_id`, `description`, `created_at`.
+
+### 4.11 New — P24: Itinerary View Styles, Archiving & Custom PDF Upload
+- `itinerary_templates` *(extended in `q0r1s2t3u4v5`)*:
+  - Adds `layout_style` (`VARCHAR(64)`, DEFAULT `'accordion'`), `style_notes` (`TEXT`, NULLABLE), `is_archived` (`BOOLEAN`, DEFAULT FALSE).
+- `custom_template_requests` *(extended in `q0r1s2t3u4v5`)*:
+  - Adds `preferred_layout` (`VARCHAR(64)`, DEFAULT `'custom_pdf'`), `reference_pdf_path` (`VARCHAR(300)`, NULLABLE), `delivered_layout_style` (`VARCHAR(64)`, NULLABLE).
+
+### 4.12 New — P25: Platform-Governed Message Template Requests
+- `message_template_requests` *(inherits `TenantScopedMixin`, `r1s2t3u4v5w6`)*:
+  - `id` (`UUID`, PK), `organization_id` (`UUID`, FK), `requested_by_user_id` (`INTEGER`, FK → `users.id`), `event_key` (`VARCHAR(64)`), `channel` (`'email'|'sms'|'whatsapp'`), `locale` (`VARCHAR(16)`), `subject`, `body`, `action_button_label`, `action_button_url_var`, `meta_template_name`, `meta_category`, `include_policy_footer` (`BOOLEAN`), `is_custom_event` (`BOOLEAN`), `status` (`'pending'|'approved'|'rejected'`), `reviewer_notes`, `approved_template_id` (`UUID`, FK → `message_templates.id`), `reviewed_by_platform_admin_id` (`UUID`, FK → `platform_admins.id`), `created_at`, `updated_at`.
+
+### 4.13 New — P26: DB-Driven Platform Config & Plan Tiers
+- `platform_settings` *(platform-global, `s2t3u4v5w6x7`)*:
+  - `id` (`UUID`, PK), `key` (`VARCHAR(80)`, UNIQUE), `value` (`VARCHAR(255)`), `value_type` (`VARCHAR(24)`), `description`, `updated_at`. Keys include `platform_gst_rate_pct`, `booking_gst_rate_percent`, `razorpay_commission_percent`, `monitoring_commission_rate_pct`, `default_monthly_quota_units`, `default_payment_due_day`, `default_alert_threshold_pct`, `max_brand_asset_mb`, `max_campaign_poster_mb`, `max_custom_template_pdf_mb`.
+- `subscription_plan_configs` *(platform-global, `s2t3u4v5w6x7`)*:
+  - `id` (`UUID`, PK), `tier_key` (`VARCHAR(50)`, UNIQUE), `name`, `badge_color`, `description`, `monthly_rent` (`NUMERIC(12,2)`), `default_monthly_quota_units` (`INTEGER`), `default_features` (`JSON`), `is_active` (`BOOLEAN`), `updated_at`.
+
+### 4.14 New — P27: Agency Contracts & Two-Way Connect Discussions
+- `agency_contracts` *(inherits `TenantScopedMixin`, `t3u4v5w6x7y8`)*:
+  - `id` (`UUID`, PK), `organization_id` (`UUID`, FK), `contract_number` (`VARCHAR(40)`, UNIQUE — `CTR-YYYY-NNNN`), `title` (`VARCHAR(160)`), `status` (`CHECK IN ('draft','pending_acceptance','active','superseded','terminated','expired')`), `subscription_tier`, `billing_mode` (`'plan'|'prepaid'|'postpaid'`), `billing_cycle` (`'monthly'|'quarterly'|'annual'|'custom'`), `currency` (`VARCHAR(8)`), `monthly_rent` (`NUMERIC(12,2)`), `feature_addon_fee` (`NUMERIC(12,2)`), `setup_fee` (`NUMERIC(12,2)`), `monthly_quota_units` (`INTEGER`), `platform_commission_pct` (`NUMERIC(5,2)`), `payment_due_day` (`INTEGER`), `autopay_required` (`BOOLEAN`), `start_date` (`DATE`), `end_date` (`DATE`, NULLABLE), `auto_renew` (`BOOLEAN`), `notice_period_days` (`INTEGER`), `sla_uptime_pct` (`NUMERIC(5,2)`), `commercial_terms` (`TEXT`), `created_by_platform_admin_id`, `sent_for_acceptance_at`, `accepted_by_user_id`, `accepted_by_name`, `accepted_at`, `termination_reason`, `terminated_at`, `pdf_path`, `created_at`, `updated_at`.
+- `agency_discussion_threads` *(inherits `TenantScopedMixin`, `t3u4v5w6x7y8`)*:
+  - `id` (`UUID`, PK), `organization_id` (`UUID`, FK), `thread_number` (`VARCHAR(32)`, UNIQUE — `THR-YYYY-NNNN`), `subject` (`VARCHAR(180)`), `category` (`CHECK IN ('billing_dispute','contract_amendment','technical_issue','compliance_kyc','feature_request','general')`), `priority` (`CHECK IN ('low','normal','high','urgent')`), `status` (`CHECK IN ('open','awaiting_agency','awaiting_platform','resolved','closed')`), `contract_id` (`UUID`, FK → `agency_contracts.id`, SET NULL), `invoice_id` (`UUID`, FK → `platform_tenant_invoices.id`, SET NULL), `opened_by_role`, `opened_by_name`, `opened_by_email`, `last_message_at`, `resolved_at`, `created_at`, `updated_at`.
+- `agency_discussion_messages` *(inherits `TenantScopedMixin`, `t3u4v5w6x7y8`)*:
+  - `id` (`UUID`, PK), `organization_id` (`UUID`, FK), `thread_id` (`UUID`, FK → `agency_discussion_threads.id`, CASCADE), `sender_role` (`'platform_admin'|'tenant_admin'|'system'`), `sender_platform_admin_id`, `sender_user_id`, `sender_name`, `sender_email`, `body` (`TEXT`), `is_internal_note` (`BOOLEAN`, DEFAULT FALSE), `created_at`.
+
 ---
 
 ## 5. REST API & Route Design (v2.1 + P15–P23 Additions)
@@ -203,6 +235,12 @@
 - **P20:** `GET/POST /admin/treks/<hashid:id>/departures`; `GET/POST /trekker/departures/<uuid:id>/book`; `GET /admin/itinerary-templates`, `POST /admin/itinerary-templates/<uuid:id>/apply`, `POST /admin/itinerary-templates/<uuid:id>/purchase`, `GET/POST /admin/custom-template-requests`.
 - **P21:** `GET/POST /admin/branding/assets`, `GET /admin/pdf-jobs/<uuid:id>/status` (polling/download for async PDF rendering).
 - **P22:** `GET/POST /platform/ads` & `/admin/ads` (gated by `ads` entitlement).
+- **P23+ / P24–P27 Additions:**
+  - *Billing Invoices & DB Config:* `POST /platform/billing/plans/<tier_key>/update`, `POST /platform/billing/settings`, `POST /platform/billing/<uuid:org_id>/update`, `POST /platform/billing/<uuid:org_id>/generate-invoice`, `POST /platform/billing/invoices/<uuid:invoice_id>/collect|email`, `GET /platform/billing/invoices/<uuid:invoice_id>/pdf`, `GET /admin/billing/invoices/<uuid:invoice_id>/pdf`.
+  - *Platform Sender Provisioning & Messages Filtering:* `POST /platform/sender-identities` (direct creation + encrypted credentials + verify immediately), `GET /platform/messages` (`organization_id` + `channel` filters).
+  - *Itinerary Gallery & Marketplace Admin:* `GET /platform|admin/itinerary-templates/views/<style>/preview`, `POST /platform/itinerary-templates/create`, `POST /platform/itinerary-templates/<uuid:tpl_id>/update|delete`, `GET /platform/itinerary-templates/custom/<uuid:req_id>/pdf` (+ multipart PDF upload on `POST /admin/itinerary-templates/custom-request`).
+  - *Governed Message Template Requests:* `POST /platform/templates/requests/<uuid:req_id>/approve|reject`, `POST /platform/templates/<uuid:tpl_id>/meta-submit|meta-sync` (while `/admin/templates/<uuid:id>/meta-submit|meta-sync` fail closed with `403`).
+  - *Agency Contracts & Two-Way Connect:* `POST /platform/organizations/<uuid:id>/contracts`, `POST /platform/organizations/<uuid:id>/contracts/<uuid:contract_id>/action` (`send|activate|sync_billing|terminate`), `GET /platform/contracts/<uuid:contract_id>/pdf`, `POST /platform/organizations/<uuid:id>/connect/threads`, `POST /platform/organizations/<uuid:id>/connect/threads/<uuid:thread_id>/reply|status`; and Tenant Admin `GET /admin/platform-connect`, `POST /admin/platform-connect/contracts/<uuid:contract_id>/accept`, `GET /admin/platform-connect/contracts/<uuid:contract_id>/pdf`, `POST /admin/platform-connect/threads`, `POST /admin/platform-connect/threads/<uuid:thread_id>/reply|status`.
 
 ---
 
@@ -215,6 +253,8 @@
 - **P19:** `tenant_api_keys` store only SHA-256/HMAC hashes (`key_hash`), never raw secrets after one-time creation; scoped checks enforce `messages.send` and per-key `Flask-Limiter` quotas.
 - **P21:** Uploaded SVG `BrandAsset`s are parsed and stripped of `<script>`, `onload`/`on*` event attributes, `<foreignObject>`, and external `javascript:` URIs before storage.
 - **P23:** Nightly security swarm targets staging compose only (`STAGING_ALLOWED_HOSTS` guard), failing CI on any cross-tenant leak, host-barrier breach, SSTI, SVG XSS, open redirect, or API key scope bypass.
+- **P25 Governance:** Tenant routes `/admin/templates/<id>/meta-submit` and `/meta-sync` abort `403`; all custom message template promotions and Meta WhatsApp submissions pass exclusively through Platform Admin `MessageTemplateRequest` review.
+- **P27 Contract & Connect Isolation:** Every `AgencyContract`, `AgencyDiscussionThread`, and `AgencyDiscussionMessage` inherits `TenantScopedMixin` and is covered in `MODEL_FACTORIES` (`tests/isolation/test_tenant_scoping.py`). Draft contract PDFs return `404` on tenant hosts, `thread.public_messages()` never renders `is_internal_note=True` messages to agency admins, and `contract_connect_service.py` stays free of `tenant_bypass` imports.
 
 ---
 
@@ -239,6 +279,7 @@
 - **Dev (`docker-compose.yml`), Production (`docker-compose.prod.yml`), Nginx (`nginx/tma_production.conf`), CI/CD (`.github/workflows/test.yml`, `deploy.yml`):** As delivered in v2.1.
 - **P21 Memory Safeguard:** Async PDF worker thread/queue avoids concurrent WeasyPrint spikes on 1 GB EC2 (`350m` container cap).
 - **P23 Security Swarm Workflow:** `.github/workflows/security-swarm.yml` (nightly cron + manual dispatch) spins up staging compose with two seeded tenants and runs Pytest swarm, Schemathesis, Bandit, `pip-audit`, and OWASP ZAP baseline.
+- **P26 Offline DevTools & Hardened CD:** Cross-platform `Makefile` and `dev.ps1` (`docs/DEV_TOOLS_GUIDE.md`), `.pre-commit-config.yaml`, `pyproject.toml` (`ruff` + `djlint`), `.sqlfluff`, `scripts/generate_commit_msg.py`, `scripts/merge_prod_env.py`, and serialized `deploy.yml` concurrency group prevent overlapping EC2 deploys.
 
 ---
 
@@ -255,6 +296,7 @@
   - P21: SVG sanitization XSS tests + WeasyPrint watermark + async job status tests.
   - P22: Route placement tests (ads absent on login/checkout/payment/error routes) + consent/feature flag gating.
   - P23: Full adversarial swarm suite + ZAP/Bandit/pip-audit/Schemathesis ratchet.
+  - P23+–P27: `test_agency_contract_and_connect.py` + `test_platform_agency_contract_connect.py` (contract lifecycle, billing account sync, PDF generation, internal-note redaction, cross-tenant `404` checks), `test_billing_metering_and_api_keys.py` & `test_p19_api_and_billing_routes.py` (platform invoices, Autopay, DB-driven `PlatformSetting`/`SubscriptionPlanConfig`), `test_template_policy_routes.py` (`MessageTemplateRequest` workflow + `403` tenant Meta-submit guard), and `test_p20_departures_templates_routes.py` (view previews, gallery pricing/removal, custom PDF upload).
 
 ---
 

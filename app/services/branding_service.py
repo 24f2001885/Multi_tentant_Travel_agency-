@@ -134,7 +134,7 @@ def save_brand_asset(
 
     from app.services import platform_config_service
 
-    max_mb = max(1, platform_config_service.get_setting_int("max_brand_asset_mb", 2))
+    max_mb = max(1, platform_config_service.get_setting_int("max_brand_asset_mb", 2, org_id=org_id))
     max_bytes = max_mb * 1024 * 1024
     if not raw:
         raise ValueError("Uploaded file is empty.")

@@ -20,24 +20,45 @@
 </div>
 
 <div class="card shadow-sm mb-4">
-  <div class="card-header bg-white fw-bold" id="templateFormTitle" data-default-title="Add or Edit Platform Default Message">
-    Add or Edit Platform Default Message
+  <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <span class="fw-bold" id="templateFormTitle" data-default-title="Update Existing Message Template" data-new-title="Create New System Event Message">Update Existing Message Template</span>
+    <span class="small text-muted">Choose whether to edit an existing message or create a brand-new event</span>
   </div>
   <div class="card-body">
     <form method="POST" action="{{ url_for('platform.platform_templates') }}" id="templateEditorForm" class="row g-3">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-      <div class="col-md-3">
-        <label class="form-label fw-semibold">System Event</label>
+
+      <div class="col-12">
+        <div class="btn-group w-100" role="group" aria-label="Message change action mode">
+          <input type="radio" class="btn-check" name="request_mode" id="pfModeUpdateExisting" value="update_existing" autocomplete="off" checked>
+          <label class="btn btn-outline-primary" for="pfModeUpdateExisting">
+            <i class="bi bi-pencil-square me-1"></i> Update Existing Message
+          </label>
+
+          <input type="radio" class="btn-check" name="request_mode" id="pfModeRequestNew" value="request_new" autocomplete="off">
+          <label class="btn btn-outline-success" for="pfModeRequestNew">
+            <i class="bi bi-plus-circle me-1"></i> Create New Event / Custom Message
+          </label>
+        </div>
+      </div>
+
+      <div class="col-md-4" id="existingEventWrap">
+        <label class="form-label fw-semibold">Existing Message Event</label>
         <select name="event_key" class="form-select" required>
           {% for key, meta in event_catalog.items() %}
             <option value="{{ key }}">{{ meta.label }} ({{ key }})</option>
           {% endfor %}
+          {% for row in matrix %}
+            {% if row.event_key not in event_catalog and row.channel == 'email' %}
+              <option value="{{ row.event_key }}">{{ row.event_label }} ({{ row.event_key }})</option>
+            {% endif %}
+          {% endfor %}
         </select>
       </div>
-      <div class="col-md-3">
-        <label class="form-label fw-semibold">Custom Event Key (Optional)</label>
-        <input type="text" name="custom_event_key" class="form-control" placeholder="e.g. trek_reminder_24h">
-        <div class="form-text">Leave blank to use System Event; lowercase snake_case adds a custom template.</div>
+      <div class="col-md-4 d-none" id="newEventWrap">
+        <label class="form-label fw-semibold">New System Event Key</label>
+        <input type="text" name="custom_event_key" class="form-control" placeholder="e.g. trek_reminder_24h" disabled>
+        <div class="form-text">Lowercase snake_case identifier for a brand-new message trigger.</div>
       </div>
       <div class="col-md-2">
         <label class="form-label fw-semibold">Channel</label>
@@ -48,6 +69,19 @@
         </select>
       </div>
       <div class="col-md-4">
+        <label class="form-label fw-semibold">Target Scope (Global Default vs Tenant Variant)</label>
+        <select name="org_id" class="form-select">
+          <option value="">Global Platform Default (m1 &bull; All Tenants)</option>
+          {% for o in orgs %}
+            <option value="{{ o.id }}">Propose Variant for: {{ o.name }} (Requires Tenant Approval)</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label fw-semibold">Variant Label</label>
+        <input type="text" name="variant_label" class="form-control" placeholder="Auto (m1 / m1.1 / m1.2)">
+      </div>
+      <div class="col-md-12">
         <label class="form-label fw-semibold">Email Subject (Email only)</label>
         <input type="text" name="subject" class="form-control" placeholder="e.g. Booking Confirmed: {{ '{{' }} trek_name {{ '}}' }}">
       </div>
@@ -99,7 +133,7 @@
         </div>
         <div class="d-flex gap-2">
           <button type="button" id="templateFormReset" class="btn btn-outline-secondary">Reset / New</button>
-          <button type="submit" class="btn btn-primary">Save Default Message</button>
+          <button type="submit" id="templateFormSubmit" class="btn btn-primary" data-update-label="Save / Propose Message Update" data-new-label="Create New Event Message">Save / Propose Message Update</button>
         </div>
       </div>
     </form>
@@ -141,7 +175,7 @@
             <code class="small text-muted">{{ row.event_key }}</code>
           </td>
           <td><span class="badge bg-secondary text-uppercase">{{ row.channel }}</span></td>
-          <td>v{{ tpl.version }}</td>
+          <td><span class="badge bg-info text-dark">{{ tpl.variant_label or ('m' ~ tpl.version) }}</span> <span class="text-muted small">(v{{ tpl.version }})</span></td>
           <td class="small">
             {% if tpl.subject %}<div class="fw-semibold">{{ tpl.subject }}</div>{% endif %}
             <div class="text-muted">{{ tpl.body }}</div>
@@ -183,6 +217,34 @@
   </div>
 </div>
 
+<!-- Active Per-Tenant Template Variants (m1.1, m1.2, ...) -->
+<div class="card shadow-sm mt-4">
+  <div class="card-header bg-white fw-bold">Active Per-Tenant Template Variants (Independent Branches Alongside Global Defaults)</div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0 small">
+      <thead class="table-light">
+        <tr><th>Tenant</th><th>Event / Channel</th><th>Variant / Version</th><th>Subject &amp; Active Body</th><th>Updated</th></tr>
+      </thead>
+      <tbody>
+        {% for br in tenant_branches %}
+        <tr>
+          <td class="fw-semibold">{{ br.organization.name if br.organization else br.organization_id }}</td>
+          <td><code>{{ br.event_key }}</code> <span class="badge bg-secondary text-uppercase">{{ br.channel }}</span></td>
+          <td><span class="badge bg-primary">{{ br.variant_label or ('v' ~ br.version) }}</span> <span class="text-muted">(v{{ br.version }})</span></td>
+          <td>
+            {% if br.subject %}<div class="fw-semibold">{{ br.subject }}</div>{% endif %}
+            <div class="text-muted">{{ br.body }}</div>
+          </td>
+          <td class="text-muted">{{ br.updated_at.strftime('%Y-%m-%d %H:%M UTC') if br.updated_at else '—' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="text-center py-3 text-muted">All tenants currently use the shared Platform Default variants (m1).</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
 <!-- Tenant Template Update Requests Queue -->
 <div class="card shadow-sm mt-4 mb-4">
   <div class="card-header bg-white fw-bold">Tenant Template Update Requests (Review &amp; Submit to Meta)</div>
@@ -204,7 +266,7 @@
           <td>{{ req.organization.name if req.organization else req.organization_id }}</td>
           <td>
             <code>{{ req.event_key }}</code>
-            <div><span class="badge bg-secondary text-uppercase">{{ req.channel }}</span></div>
+            <div><span class="badge bg-secondary text-uppercase">{{ req.channel }}</span> <span class="badge bg-light text-dark border">{{ req.variant_label or 'variant' }}</span></div>
           </td>
           <td>
             {% if req.subject %}<div class="fw-semibold">{{ req.subject }}</div>{% endif %}
@@ -214,7 +276,9 @@
             {% if req.meta_template_name %}<code>{{ req.meta_template_name }}</code> ({{ req.meta_category or 'utility' }}){% else %}—{% endif %}
           </td>
           <td>
-            <span class="badge bg-{{ 'success' if req.status == 'approved' else ('warning text-dark' if req.status == 'pending' else 'danger') }}">{{ req.status }}</span>
+            <span class="badge bg-{{ 'success' if req.status == 'approved' else ('primary' if req.status == 'awaiting_tenant_approval' else ('warning text-dark' if req.status == 'pending' else 'danger')) }}">
+              {{ 'awaiting tenant approval' if req.status == 'awaiting_tenant_approval' else req.status }}
+            </span>
             {% if req.reviewer_notes %}<div class="text-muted mt-1">{{ req.reviewer_notes }}</div>{% endif %}
           </td>
           <td>

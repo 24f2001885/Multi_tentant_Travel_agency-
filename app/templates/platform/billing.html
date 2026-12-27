@@ -65,12 +65,15 @@
 </div>
 
 <!-- DB-Driven Plan Tier Rents & Quotas -->
-<div class="card shadow-sm mb-4">
-  <div class="card-header bg-white fw-bold">Subscription Plan Tier Pricing &amp; Default Quotas (DB-Driven)</div>
+<div id="subscription-plans" class="card shadow-sm mb-4">
+  <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <span class="fw-bold">Subscription Plan Tier Pricing &amp; Default Quotas (DB-Driven)</span>
+    <span class="small text-muted">Edit plan pricing globally, sync to matching/all tenants, or assign tiers to one / selected few / all tenants below.</span>
+  </div>
   <div class="table-responsive">
     <table class="table table-hover align-middle mb-0 small">
       <thead class="table-light">
-        <tr><th>Tier</th><th>Name</th><th>Monthly Rent (₹)</th><th>Default Quota (Units)</th><th>Description</th><th>Update Plan</th></tr>
+        <tr><th>Tier</th><th>Name</th><th>Monthly Rent (₹)</th><th>Default Quota (Units)</th><th>Description</th><th>Update Plan &amp; Sync</th></tr>
       </thead>
       <tbody>
         {% for plan in plan_configs %}
@@ -83,8 +86,13 @@
           <td>
             <form method="POST" action="{{ url_for('platform.platform_billing_plan_update', tier_key=plan.tier_key) }}" class="d-flex flex-wrap gap-1 align-items-center">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-              <input type="number" step="0.01" min="0" name="monthly_rent" value="{{ plan.monthly_rent }}" class="form-control form-control-sm" style="width:105px;" title="Monthly Rent (INR)" required>
-              <input type="number" min="0" name="default_monthly_quota_units" value="{{ plan.default_monthly_quota_units }}" class="form-control form-control-sm" style="width:105px;" title="Default Quota (Units)" required>
+              <input type="number" step="0.01" min="0" name="monthly_rent" value="{{ plan.monthly_rent }}" class="form-control form-control-sm" style="width:95px;" title="Monthly Rent (INR)" required>
+              <input type="number" min="0" name="default_monthly_quota_units" value="{{ plan.default_monthly_quota_units }}" class="form-control form-control-sm" style="width:95px;" title="Default Quota (Units)" required>
+              <select name="apply_scope" class="form-select form-select-sm" style="width:155px;" title="Who receives this pricing update">
+                <option value="catalog_only">Plan Catalog Only</option>
+                <option value="matching_tenants">Sync Tenants on Tier</option>
+                <option value="all_tenants">Apply to All Tenants</option>
+              </select>
               <button type="submit" class="btn btn-sm btn-outline-primary">Save</button>
             </form>
           </td>
@@ -93,12 +101,71 @@
       </tbody>
     </table>
   </div>
+
+  <!-- Assign / Update Subscription Tier for One, Selected Few, or All Tenants -->
+  <div class="card-footer bg-light border-top p-3">
+    <h6 class="fw-bold mb-1">Select &amp; Update Subscription Tier for One, Few, or All Tenants</h6>
+    <p class="small text-muted mb-3">Choose a tier (with optional custom rent/quota override) and apply it to one agency, a selected subset, or all agencies at once.</p>
+    <form method="POST" action="{{ url_for('platform.platform_billing_plan_assign') }}" class="row g-3 align-items-end">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold">Subscription Tier</label>
+        <select name="tier_key" class="form-select form-select-sm">
+          {% for plan in plan_configs %}
+            <option value="{{ plan.tier_key }}">{{ plan.name }} (₹{{ "%.0f"|format(plan.monthly_rent) }} / {{ plan.default_monthly_quota_units }} u)</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Target Scope</label>
+        <select name="target_mode" class="form-select form-select-sm" id="tierTargetMode">
+          <option value="selected">Selected Tenant(s) Below</option>
+          <option value="all">All Tenants ({{ overviews|length }})</option>
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Rent Override (₹)</label>
+        <input type="number" step="0.01" min="0" name="monthly_rent" class="form-control form-control-sm" placeholder="Plan default">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Quota Override</label>
+        <input type="number" min="0" name="monthly_quota_units" class="form-control form-control-sm" placeholder="Plan default">
+      </div>
+      <div class="col-md-3 d-flex align-items-center justify-content-between gap-2">
+        <div class="form-check mb-0">
+          <input class="form-check-input" type="checkbox" name="sync_billing" id="syncTierBilling" checked>
+          <label class="form-check-label small" for="syncTierBilling">Sync rent &amp; quota</label>
+        </div>
+        <button type="submit" class="btn btn-sm btn-primary">Apply Tier</button>
+      </div>
+
+      <div class="col-12" id="tierTenantCheckboxes">
+        <div class="small fw-semibold mb-1">Choose One or Multiple Tenants:</div>
+        <div class="d-flex flex-wrap gap-2">
+          {% for row in overviews %}
+          <label class="border rounded px-2 py-1 bg-white small d-inline-flex align-items-center gap-1" style="cursor:pointer;">
+            <input class="form-check-input mt-0" type="checkbox" name="org_ids" value="{{ row.org.id }}">
+            <span class="fw-semibold">{{ row.org.name }}</span>
+            <span class="badge bg-light text-dark border text-capitalize">{{ row.org.subscription_tier or 'enterprise' }}</span>
+          </label>
+          {% endfor %}
+        </div>
+      </div>
+    </form>
+  </div>
 </div>
 
 <!-- DB-Driven Global Platform Settings -->
 <div class="card shadow-sm mb-4">
-  <div class="card-header bg-white fw-bold">Global Platform Parameters &amp; Tax / Commission / Upload Limits (DB-Driven)</div>
+  <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <span class="fw-bold">Global Platform Parameters &amp; Tax / Commission / Upload Limits (DB-Driven)</span>
+    <a href="#tenant-commissions" class="btn btn-sm btn-outline-primary">Set Different Commission Per Tenant &darr;</a>
+  </div>
   <div class="card-body">
+    <p class="small text-muted mb-3">
+      These values act as the <strong>Global Baseline</strong>. Each tenant can have its own independent commission rate in
+      <a href="#tenant-commissions" class="text-decoration-none">Per-Tenant Booking &amp; Telemetry Commissions</a> below (or in the agency's profile/contract).
+    </p>
     <form method="POST" action="{{ url_for('platform.platform_billing_settings_update') }}" class="row g-3 align-items-end">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
       {% for st in platform_settings %}
@@ -114,6 +181,134 @@
     </form>
   </div>
 </div>
+
+<!-- Per-Tenant Commission Matrix (Side-by-Side for Every Tenant) -->
+<div id="tenant-commissions" class="card shadow-sm mb-4 border-success-subtle">
+  <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <div>
+      <span class="fw-bold"><i class="bi bi-percent me-1 text-success"></i>Per-Tenant Booking &amp; Telemetry Commissions</span>
+      <div class="small text-muted">
+        Set a different Razorpay Route split % and monitoring estimate % for each agency independently. Leave blank (or click Use Global) to inherit Global Platform Parameters.
+      </div>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead class="table-light small">
+        <tr>
+          <th>Tenant</th>
+          <th>Active Contract %</th>
+          <th>Effective Route Split %</th>
+          <th>Effective Telemetry %</th>
+          <th>Customize Route % &amp; Est. %</th>
+          <th>Reset</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in commission_rows %}
+        <tr>
+          <td>
+            <a href="{{ url_for('platform.organization_detail', id=row.org.id) }}#tenant-settings" class="fw-semibold text-decoration-none">{{ row.org.name }}</a>
+            <div class="small text-muted">{{ 'Route Linked' if row.org.razorpay_route_account_id else 'No Route ID yet' }}</div>
+          </td>
+          <td class="small">
+            {% if row.active_contract %}
+              <span class="badge bg-info-subtle text-info border border-info-subtle">{{ "%.2f"|format(row.active_contract.platform_commission_pct) }}%</span>
+            {% else %}
+              <span class="text-muted">No contract</span>
+            {% endif %}
+          </td>
+          <td class="small">
+            <span class="fw-semibold">{{ row.rates.route_effective_pct ~ '%' if row.rates.route_effective_pct else 'Unset' }}</span>
+            {% if row.rates.route_is_overridden %}
+              <span class="badge bg-primary-subtle text-primary border border-primary-subtle ms-1">Custom</span>
+            {% else %}
+              <span class="badge bg-light text-muted border ms-1">Global</span>
+            {% endif %}
+          </td>
+          <td class="small">
+            <span class="fw-semibold">{{ row.rates.monitoring_effective_pct }}%</span>
+            {% if row.rates.monitoring_is_overridden %}
+              <span class="badge bg-primary-subtle text-primary border border-primary-subtle ms-1">Custom</span>
+            {% else %}
+              <span class="badge bg-light text-muted border ms-1">Global</span>
+            {% endif %}
+          </td>
+          <td>
+            <form method="POST" action="{{ url_for('platform.platform_tenant_commission_update', org_id=row.org.id) }}" class="d-flex flex-wrap gap-1 align-items-center">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+              <input type="hidden" name="action" value="save"/>
+              <div class="input-group input-group-sm" style="width:145px;" title="Razorpay Route split % for this tenant">
+                <span class="input-group-text">Route</span>
+                <input type="number" step="0.01" min="0" max="100" name="razorpay_commission_percent" value="{{ row.rates.route_override_value }}" placeholder="{{ row.rates.route_effective_pct or 'Global' }}" class="form-control form-control-sm">
+              </div>
+              <div class="input-group input-group-sm" style="width:145px;" title="Telemetry Est. % for this tenant">
+                <span class="input-group-text">Est.</span>
+                <input type="number" step="0.01" min="0" max="100" name="monitoring_commission_rate_pct" value="{{ row.rates.monitoring_override_value }}" placeholder="{{ row.rates.monitoring_effective_pct }}" class="form-control form-control-sm">
+              </div>
+              <button type="submit" class="btn btn-sm btn-primary">Save</button>
+            </form>
+          </td>
+          <td>
+            {% if row.rates.route_is_overridden or row.rates.monitoring_is_overridden %}
+            <form method="POST" action="{{ url_for('platform.platform_tenant_commission_update', org_id=row.org.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+              <input type="hidden" name="action" value="reset"/>
+              <button type="submit" class="btn btn-sm btn-outline-secondary">Use Global</button>
+            </form>
+            {% else %}
+              <span class="small text-muted">Inherited</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="text-center py-3 text-muted">No organizations found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if override_org %}
+<div id="tenant-parameters" class="card shadow-sm mb-4 border-primary-subtle">
+  <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <div>
+      <span class="fw-bold">Per-Tenant Parameter Overrides</span>
+      <div class="small text-muted">Customize GST %, commission %, quota, due day, or upload limits for a specific agency. Leave blank to inherit the Global Default.</div>
+    </div>
+    <form method="GET" action="{{ url_for('platform.platform_billing') }}" class="d-flex gap-2 align-items-center">
+      <select name="org_id" class="form-select form-select-sm" onchange="this.form.submit()">
+        {% for o in orgs %}
+          <option value="{{ o.id }}" {{ 'selected' if o.id == override_org.id else '' }}>{{ o.name }}</option>
+        {% endfor %}
+      </select>
+    </form>
+  </div>
+  <div class="card-body">
+    <form method="POST" action="{{ url_for('platform.platform_tenant_settings_update', org_id=override_org.id) }}" class="row g-3 align-items-end">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      {% for st in tenant_settings %}
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold mb-1 d-flex justify-content-between align-items-center" for="tset_{{ st.key }}">
+          <code>{{ st.key }}</code>
+          {% if st.is_overridden %}
+            <span class="badge bg-primary-subtle text-primary border border-primary-subtle">Override</span>
+          {% else %}
+            <span class="badge bg-light text-muted border">Global: {{ st.global_value or '—' }}</span>
+          {% endif %}
+        </label>
+        <input type="text" id="tset_{{ st.key }}" name="tenant_setting_{{ st.key }}" value="{{ st.override_value }}" placeholder="Inherit global ({{ st.global_value or 'unset' }})" class="form-control form-control-sm">
+        {% if st.description %}<div class="form-text">{{ st.description }}</div>{% endif %}
+      </div>
+      {% endfor %}
+      <div class="col-12 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span class="small text-muted">Editing overrides for <strong>{{ override_org.name }}</strong> (clear a box and save to revert to global).</span>
+        <button type="submit" class="btn btn-sm btn-primary">Save Tenant Parameters</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
 
 <div class="card shadow-sm mb-4">
   <div class="card-header bg-white fw-bold">Per-Tenant Monthly Usage, Rent, Autopay &amp; Due Summary</div>

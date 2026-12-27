@@ -84,9 +84,14 @@ def get_or_create_billing_account(org_id: uuid.UUID) -> TenantBillingAccount:
         org = db.session.get(Organization, org_id)
         tier = (getattr(org, "subscription_tier", None) or "enterprise").strip().lower()
         default_rent = platform_config_service.get_tier_monthly_rent(tier)
-        default_quota = platform_config_service.get_tier_default_quota(tier)
-        due_day = platform_config_service.get_setting_int("default_payment_due_day", 5)
-        alert_pct = platform_config_service.get_setting_int("default_alert_threshold_pct", 80)
+        quota_override = platform_config_service.get_tenant_override_str(org_id, "default_monthly_quota_units")
+        default_quota = (
+            int(Decimal(quota_override))
+            if quota_override is not None
+            else platform_config_service.get_tier_default_quota(tier)
+        )
+        due_day = platform_config_service.get_setting_int("default_payment_due_day", 5, org_id=org_id)
+        alert_pct = platform_config_service.get_setting_int("default_alert_threshold_pct", 80, org_id=org_id)
         acct = TenantBillingAccount(
             organization_id=org_id,
             billing_mode="postpaid",
@@ -701,7 +706,9 @@ def generate_platform_tenant_invoice(
     resolved_gst = (
         gst_rate_pct
         if gst_rate_pct is not None
-        else platform_config_service.get_setting_decimal("platform_gst_rate_pct", Decimal("18.00"))
+        else platform_config_service.get_setting_decimal(
+            "platform_gst_rate_pct", Decimal("18.00"), org_id=org_id
+        )
     )
     gst_pct = Decimal(str(resolved_gst or 0)).quantize(Decimal("0.01"))
     subtotal = (rent_amt + msg_amt + feat_amt).quantize(Decimal("0.01"))
@@ -709,11 +716,12 @@ def generate_platform_tenant_invoice(
     total_amt = (subtotal + gst_amt).quantize(Decimal("0.01"))
 
     yr_part, mo_part = period.split("-")
+    org_tag = str(org_id).replace("-", "")[:6].upper()
     existing_count = PlatformTenantInvoice.query.filter_by(billing_period=period).count()
-    inv_number = f"PTINV-{yr_part}{mo_part}-{existing_count + 1:04d}"
+    inv_number = f"PTINV-{yr_part}{mo_part}-{org_tag}-{existing_count + 1:04d}"
     while PlatformTenantInvoice.query.filter_by(invoice_number=inv_number).first() is not None:
         existing_count += 1
-        inv_number = f"PTINV-{yr_part}{mo_part}-{existing_count + 1:04d}"
+        inv_number = f"PTINV-{yr_part}{mo_part}-{org_tag}-{existing_count + 1:04d}"
 
     resolved_due_date = due_date or _next_cycle_due_date(acct.payment_due_day)
     paid_amt = total_amt if deduct_autopay else Decimal("0.00")

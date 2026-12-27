@@ -1,12 +1,12 @@
 # PROJECT DEFINITION REPORT v2.1: TMA Platform — Multi-Tenant Trekking Management SaaS
 
-*Supersedes Project Definition Report v2 (`TMA-Project-Definition-Report-v2.md`). Incorporates both (A) the delivered post-P14 SaaS enhancements (subscription entitlements, server-side theme loader, Google OAuth & registration OTP, GDPR/DPDP settings, itinerary layouts/pointers, photo reviews, campaign posters, and AWS EC2/Nginx/CI-CD deployment) and (B) the newly scoped Phase P15–P23 roadmap.*
+*Supersedes Project Definition Report v2 (`TMA-Project-Definition-Report-v2.md`). Incorporates (A) the delivered post-P14 SaaS enhancements, (B) the Phase P15–P23 roadmap, and (C) the post-P23 platform operations, billing/contract governance, and agency collaboration additions (P24–P27 + DevTools/CI hardening).*
 
 ---
 
 ## 1. Executive Summary
 
-TMA Platform is a multi-tenant Software-as-a-Service (SaaS) product enabling independent trekking companies ("tenants") to operate fully branded trek-booking operations on one shared Flask monolith and PostgreSQL database. Beyond the delivered P7–P14 multi-tenant foundation and the v2.1 delivered SaaS/deployment enhancements, **v2.1 formally scopes Phases P15–P23**: codebase hygiene and human-readable RBAC, Platform-Admin-governed tenant sender identities, sandboxed templates and versioned policies, a unified message ledger with dead-letter retries, usage metering and tenant-scoped Messaging API, repeatable `Trek` vs. `TrekDeparture` scheduling with an itinerary-template marketplace, tenant `BrandAsset` watermarks and PDF polish, accessible front-page photo strips and content-safe `AdSlot` monetization, and an automated security swarm CI gate.
+TMA Platform is a multi-tenant Software-as-a-Service (SaaS) product enabling independent trekking companies ("tenants") to operate fully branded trek-booking operations on one shared Flask monolith and PostgreSQL database. Beyond the delivered P7–P14 multi-tenant foundation, v2.1 baseline SaaS/deployment enhancements, and **Phases P15–P23**, the platform now includes **Phases P24–P27** covering itinerary UI/PDF view galleries & agency PDF uploads, Platform-Admin-governed message-template change requests & Meta submission, DB-driven platform configuration & offline devtools, platform-to-tenant monthly rent/invoice/Autopay billing, and formal **Platform ↔ Agency Commercial Contracts & Two-Way Issue Connect** workflows.
 
 ---
 
@@ -28,6 +28,12 @@ TMA Platform is a multi-tenant Software-as-a-Service (SaaS) product enabling ind
 - **Asset Management & PDF Polish (P21):** Introduce `BrandAsset` (logos, favicon, watermarks, email/PDF headers with SVG sanitization), WeasyPrint PDF watermarks, cover/header/footer polish, and background PDF generation.
 - **Front-Page Showcase & Policy-Safe Ads (P22):** Add an accessible, reduced-motion-aware moving photo strip and content-page `AdSlot`s (browse/trek-detail only; starting with house promos and sponsored treks; never on loading/login/checkout/payment/error screens).
 - **Adversarial Security Gate (P23):** Run an automated security swarm (Pytest, Schemathesis, OWASP ZAP baseline, Bandit, pip-audit) against a two-tenant staging stack nightly and convert every finding into a permanent isolation test.
+- **Platform-to-Tenant Rent, Autopay & Tax Invoicing (P23 Extension):** Extend `TenantBillingAccount` with fixed monthly rent, feature charges, due day, and Autopay mandate tracking; issue downloadable GST tax invoices (`PlatformTenantInvoice`) and maintain an immutable `PlatformBillingTransaction` ledger emailed directly to tenant owners.
+- **Direct Platform Sender Creation (`P16` Extension):** Allow Platform Admin to directly provision, configure encrypted credentials for, and immediately verify or assign category defaults on `TenantSenderIdentity` records without waiting for a tenant request.
+- **Itinerary View Gallery, Marketplace Controls & Custom PDF Briefs (P24):** Provide live UI/PDF style previews (`accordion`, `timeline`, `magazine`, `pdf_brochure`), marketplace pricing/archiving controls, and custom-template reference PDF upload by agencies.
+- **Governed Message Template Requests & Global Filtering (P25):** Route tenant message-template creation and customization through `MessageTemplateRequest` for Platform Admin review/approval, restrict Meta WhatsApp submission/sync strictly to Platform Admin (`403` on direct tenant Meta-submit routes), and support tenant/channel filtering on `/platform/messages`.
+- **DB-Driven Platform Settings & Offline DevTools (P26):** Replace hardcoded GST rates, commissions, tier monthly rents/quotas, and upload limits with editable `PlatformSetting` and `SubscriptionPlanConfig` records in PostgreSQL; standardize local lint/test/CI automation (`Makefile`, `dev.ps1`, pre-commit, `djlint`, deploy concurrency & env merge).
+- **Agency ↔ Platform Commercial Contracts & Two-Way Connect Hub (P27):** Add formal `AgencyContract` agreements synced automatically into `TenantBillingAccount` and `Organization.subscription_tier` upon acceptance/activation, contract PDF downloads, and threaded two-way `AgencyDiscussionThread` / `AgencyDiscussionMessage` communication (including platform-only internal operator notes) across Platform Admin (`/platform/organizations/<id>`) and Agency Admin (`/admin/platform-connect`).
 
 ### Confirmed Decisions & Assumptions
 1. **P20 Departures Architecture (Confirmed):** Full `Trek` vs. `TrekDeparture` split rather than batch-cloning, keeping reviews and analytics unified per trek while re-verifying Postgres concurrency locking and cross-tenant isolation.
@@ -53,12 +59,18 @@ TMA Platform is a multi-tenant Software-as-a-Service (SaaS) product enabling ind
 - **P21 — Branding, Watermarks & PDF Polish:** `BrandAsset` (`primary_logo`, `monochrome_logo`, `favicon`, `watermark`, `email_header`, `pdf_header`, SVG sanitization, EXIF strip), per-use branding form, WeasyPrint watermark (opacity, position, toggle) on itinerary/invoice PDFs, cover page + branded headers/footers + page numbers, async background PDF rendering job.
 - **P22 — Front Page, Moving Photo Strip & Ad Slots:** Accessible `TrekMedia` photo strip (hover zoom/caption, pause button, `prefers-reduced-motion`, lazy loading, `srcset`, reserved height), `AdSlot` abstraction (`header`, `sidebar`, `in_feed`, `footer`) with house promos, sponsored treks, and ad network on browse/trek-detail only, behind consent and `ads` feature flag.
 - **P23 — Security Swarm & CI Gate:** Nightly CI adversarial suite (Pytest + Schemathesis + OWASP ZAP baseline + Bandit + pip-audit) against a 2-tenant staging stack covering route×role×host matrix, ID guessing, webhook tampering, cookies/rate limits, SSTI, SVG XSS, open redirects, sender spoofing, and API key scope abuse.
+- **P23+/P24–P27 — Commercial Governance, Config, Template Approvals & Agency Connect:**
+  - *P23 Billing Invoices & P16 Sender Creation:* `PlatformTenantInvoice`, `PlatformBillingTransaction`, monthly rent + Autopay + owner invoice email/PDF controls on both `/platform/billing` and `/platform/organizations/<id>`; direct sender-identity provisioning in `/platform/sender-identities`.
+  - *P24 Itinerary Gallery & Sample PDF:* Built-in UI/PDF view gallery previews, template `layout_style`/`is_archived`, Marketplace create/price/remove, and agency reference PDF upload on `CustomTemplateRequest`.
+  - *P25 Governed Message Template Requests:* `MessageTemplateRequest` workflow (pending/approved/rejected) with Meta submission/sync gated strictly to Platform Admin; `/platform/messages` tenant + channel filtering.
+  - *P26 DB-Driven Platform Config & DevTools:* `PlatformSetting` & `SubscriptionPlanConfig` DB tables (`platform_config_service.py`), plus `Makefile`, `dev.ps1`, pre-commit hooks, `djlint`, `.sqlfluff`, `scripts/merge_prod_env.py`, and serialized `deploy.yml` concurrency.
+  - *P27 Agency Contracts & Two-Way Connect:* `AgencyContract` (linked to `TenantBillingAccount` + Contract PDF + agency electronic sign-off), `AgencyDiscussionThread` & `AgencyDiscussionMessage` (contract/invoice-linked threads, public vs. platform-internal notes) inside `/platform/organizations/<id>` and `/admin/platform-connect`.
 
 ---
 
-## 4. User Personas (Updated for P15–P23)
-- **Platform Admin:** Governs tenants, subscription entitlements, **sender identity verification/revocation**, platform default templates/policies, curated/custom itinerary templates, monthly usage statements, channel price tables, per-route telemetry, and nightly security gates.
-- **Tenant Admin:** Configures org branding (`BrandAsset`), policies, approved sender identities per category, billing quotas/top-ups, custom roles (grouped readable UI), departures, purchased/custom itinerary templates, ad slots/sponsored placements, and message logs/retries.
+## 4. User Personas (Updated for P15–P27)
+- **Platform Admin:** Governs tenants, subscription tiers & DB-driven plan pricing/settings (`PlatformSetting`, `SubscriptionPlanConfig`), **sender identity provisioning/verification/revocation**, platform default templates/policies, **`MessageTemplateRequest` approvals & Meta submission**, curated/custom itinerary templates (including agency PDF review), **monthly rent/Autopay/platform tax invoices**, **agency contracts & billing sync**, **direct two-way agency issue discussions** (including internal notes), per-route telemetry, and nightly security gates.
+- **Tenant Admin:** Configures org branding (`BrandAsset`), policies, approved sender identities per category, billing quotas/invoices & API keys, **reviews/accepts `AgencyContract` terms & PDFs**, **opens/replies on direct Platform Connect issue threads** (`/admin/platform-connect`), requests custom message templates (`MessageTemplateRequest`), custom roles (grouped readable UI), departures, purchased/custom itinerary templates (with sample PDF upload), ad slots/sponsored placements, and message logs/retries.
 - **Trek Staff:** Views their own plain-English permissions in Profile; authors treks/departures using entitled itinerary templates (`itinerary.use_templates`); manages departures, campaigns (using Meta-approved templates), and message logs within assigned capabilities.
 - **Trekker:** Accepts versioned policies (`PolicyAcceptance`), browses moving photo strips and departure dates on unified Trek pages, books specific `TrekDeparture` batches, shares reviews rolled up to the parent `Trek`, and controls consents/data export/erasure.
 
@@ -74,6 +86,9 @@ TMA Platform is a multi-tenant Software-as-a-Service (SaaS) product enabling ind
 - **5.7 Brand Assets & Async PDFs (P21):** `BrandAsset` enforces mime/size checks and strips scripts from SVGs; PDF jobs render off the request thread with watermark overlays.
 - **5.8 Photo Strip & Ad Slots (P22):** `AdSlot` serves house promos / sponsored treks / network tags exclusively on `public.browse` and `public.trek_detail` when consented and enabled.
 - **5.9 Security Swarm (P23):** Automated adversarial scan runs against staging compose only (allowlisted hosts), turning every failure into a regression test in `tests/isolation/`.
+- **5.10 Platform Invoicing & DB Config (P23+/P26):** Monthly rent + messaging usage + feature add-ons + DB-configured GST (`platform_gst_rate_pct`) aggregate into `PlatformTenantInvoice` PDFs with optional Autopay deduction and immutable `PlatformBillingTransaction` entries; tier rents, quotas, GST rates, commissions, and max upload sizes read live from `SubscriptionPlanConfig` and `PlatformSetting`.
+- **5.11 Governed Template Requests & Itinerary Previews (P24–P25):** Tenants submit `MessageTemplateRequest`s for platform approval before activation or Meta submission (`403` on direct tenant Meta-submit); agencies upload reference PDFs with `CustomTemplateRequest` and preview all itinerary UI/PDF styles before applying or buying.
+- **5.12 Agency Contracts & Two-Way Connect (P27):** Activating or agency-accepting an `AgencyContract` supersedes prior active contracts and synchronizes `TenantBillingAccount` + `Organization.subscription_tier`; `AgencyDiscussionThread` lets Platform Admin and Agency Admin track contract/invoice/technical discussions while isolating `is_internal_note=True` messages strictly to Platform Admin.
 
 ---
 
@@ -98,3 +113,7 @@ TMA Platform is a multi-tenant Software-as-a-Service (SaaS) product enabling ind
 | **P21** | `BrandAsset` (SVG sanitization), per-use asset selectors, PDF watermarks & cover/header/footer polish, background PDF jobs | P20 (for departure/itinerary PDFs) |
 | **P22** | Moving `TrekMedia` photo strip (reduced-motion, pause, lazy/`srcset`), content-safe `AdSlot`s (house/sponsored/network) | P21 |
 | **P23** | Adversarial security swarm (Pytest, Schemathesis, ZAP, Bandit, pip-audit) & nightly CI isolation ratchet | P15–P22 |
+| **P23+ / P24** | Platform-to-tenant invoices, rent/Autopay tracking, itinerary UI/PDF view gallery, marketplace pricing/archiving, agency sample PDF upload | P19, P20 |
+| **P25** | `MessageTemplateRequest` platform approval/Meta governance workflow & `/platform/messages` tenant/channel filtering | P17, P18 |
+| **P26** | `PlatformSetting`, `SubscriptionPlanConfig` DB config engine, offline DevTools (`Makefile`, `dev.ps1`), & CI/CD hardening | P19, P23 |
+| **P27** | `AgencyContract` (billing-synced contracts + PDF + electronic sign-off) & two-way `AgencyDiscussionThread` Connect hub | P23+, P26 |

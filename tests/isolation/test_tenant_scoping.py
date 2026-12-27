@@ -47,6 +47,7 @@ from app.models.billing import (
     PlatformTenantInvoice,
     TenantApiKey,
     TenantBillingAccount,
+    TenantPlatformSetting,
     UsageEvent,
 )
 from app.models.trek_departure import TrekDeparture
@@ -57,6 +58,11 @@ from app.models.itinerary_template import (
 )
 from app.models.brand_asset import BrandAsset, PdfRenderJob, TenantBrandConfig
 from app.models.ad_slot import AdSlot
+from app.models.agency_platform import (
+    AgencyContract,
+    AgencyDiscussionMessage,
+    AgencyDiscussionThread,
+)
 from app.services.id_codec import encode
 from app.tenancy.scoping import TenantScopedMixin, tenant_bypass, tenant_context
 from werkzeug.security import generate_password_hash
@@ -653,6 +659,56 @@ def _make_ad_slot_row(org):
     return ad
 
 
+def _make_agency_contract_row(org):
+    c = AgencyContract(
+        organization_id=org.id,
+        contract_number=f"CTR-ISO-{uuid.uuid4().hex[:8].upper()}",
+        title="Isolation Agreement",
+        status="active",
+    )
+    db.session.add(c)
+    db.session.flush()
+    return c
+
+
+def _make_agency_discussion_thread_row(org):
+    th = AgencyDiscussionThread(
+        organization_id=org.id,
+        thread_number=f"THR-ISO-{uuid.uuid4().hex[:8].upper()}",
+        subject="Isolation Discussion",
+        opened_by_role="tenant_admin",
+        opened_by_name="Iso Admin",
+    )
+    db.session.add(th)
+    db.session.flush()
+    return th
+
+
+def _make_agency_discussion_message_row(org):
+    th = _make_agency_discussion_thread_row(org)
+    msg = AgencyDiscussionMessage(
+        organization_id=org.id,
+        thread_id=th.id,
+        sender_role="tenant_admin",
+        sender_name="Iso Admin",
+        body="Isolation message body",
+    )
+    db.session.add(msg)
+    db.session.flush()
+    return msg
+
+
+def _make_tenant_platform_setting_row(org):
+    row = TenantPlatformSetting(
+        organization_id=org.id,
+        key=f"iso_key_{uuid.uuid4().hex[:6]}",
+        value="12.50",
+    )
+    db.session.add(row)
+    db.session.flush()
+    return row
+
+
 MODEL_FACTORIES = {
     User: _make_user_row,
     Role: _make_role_row,
@@ -697,6 +753,10 @@ MODEL_FACTORIES = {
     TenantBrandConfig: _make_tenant_brand_config_row,
     PdfRenderJob: _make_pdf_render_job_row,
     AdSlot: _make_ad_slot_row,
+    AgencyContract: _make_agency_contract_row,
+    AgencyDiscussionThread: _make_agency_discussion_thread_row,
+    AgencyDiscussionMessage: _make_agency_discussion_message_row,
+    TenantPlatformSetting: _make_tenant_platform_setting_row,
 }
 
 

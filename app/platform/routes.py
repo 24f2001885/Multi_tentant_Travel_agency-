@@ -188,7 +188,7 @@ def organization_detail(id: uuid.UUID) -> Any:
     """Detailed view of an organization, domains, and controls."""
     from datetime import date
     from decimal import Decimal
-    from app.services import billing_service, platform_config_service
+    from app.services import billing_service, contract_connect_service, platform_config_service
     from app.services.tenant_features_service import get_subscription_tiers
 
     admin = current_platform_admin()
@@ -202,8 +202,10 @@ def organization_detail(id: uuid.UUID) -> Any:
         platform_config_service.ensure_default_platform_settings()
         domains = Domain.query.filter_by(organization_id=org.id).order_by(Domain.is_primary.desc()).all()
         billing_overview = billing_service.get_tenant_billing_overview(org.id)
+        connect_ctx = contract_connect_service.get_org_contract_and_connect_context(org.id)
+        tenant_settings = platform_config_service.list_effective_settings_for_org(org.id)
         default_gst_rate_pct = platform_config_service.get_setting_decimal(
-            "platform_gst_rate_pct", Decimal("18.00")
+            "platform_gst_rate_pct", Decimal("18.00"), org_id=org.id
         )
         subscription_tiers = get_subscription_tiers()
         db.session.commit()
@@ -224,9 +226,11 @@ def organization_detail(id: uuid.UUID) -> Any:
         subscription_tiers=subscription_tiers,
         available_features=AVAILABLE_TENANT_FEATURES,
         billing_overview=billing_overview,
+        tenant_settings=tenant_settings,
         billing_mode_descriptions=billing_service.BILLING_MODE_DESCRIPTIONS,
         default_gst_rate_pct=default_gst_rate_pct,
         today_str=date.today().isoformat(),
+        **connect_ctx,
     )
 
 
@@ -255,24 +259,57 @@ def organization_update_subscription(id: uuid.UUID) -> Any:
 
 
 @platform_bp.route("/organizations/<uuid:id>/payout", methods=["POST"])
+@platform_root_bp.route("/organizations/<uuid:id>/payout", methods=["POST"])
 @platform_admin_required
 def organization_update_payout(id: uuid.UUID) -> Any:
-    """Updates Razorpay Route linked account, GST, and UI theme details."""
+    """Updates Razorpay Route linked account, and optionally GST and UI theme details without clobbering omitted fields."""
+    from app.models.platform_access_log import PlatformAccessLog
+
+    admin = current_platform_admin()
+    next_target = (request.form.get("next") or "").strip()
     with tenant_bypass():
         org = db.session.get(Organization, id)
         if not org:
             abort(404)
 
-        route_acc = request.form.get("razorpay_route_account_id", "").strip()
-        gst = request.form.get("gst_number", "").strip()
-        theme = request.form.get("theme", "").strip()
+        if "razorpay_route_account_id" in request.form:
+            route_acc = request.form.get("razorpay_route_account_id", "").strip()
+            if len(route_acc) > 100:
+                flash("Razorpay Route Account ID must be 100 characters or fewer.", "danger")
+                return redirect(
+                    url_for("platform.organizations_list")
+                    if next_target == "organizations"
+                    else url_for("platform.organization_detail", id=id)
+                )
+            org.razorpay_route_account_id = route_acc if route_acc else None
 
-        org.razorpay_route_account_id = route_acc if route_acc else None
-        org.gst_number = gst if gst else None
-        org.theme = theme if theme else None
+        if "gst_number" in request.form:
+            gst = request.form.get("gst_number", "").strip()
+            org.gst_number = gst[:20] if gst else None
+
+        if "theme" in request.form:
+            theme = request.form.get("theme", "").strip()
+            org.theme = theme[:100] if theme else None
+
+        db.session.add(
+            PlatformAccessLog(
+                platform_admin_id=admin.id,
+                organization_id=org.id,
+                action=f"payout.update:{org.razorpay_route_account_id or 'unlinked'}"[:100],
+            )
+        )
         db.session.commit()
 
-    flash(f"Payout and UI theme configuration updated for '{org.name}'.", "success")
+    if org.razorpay_route_account_id:
+        flash(
+            f"Route linkage and payout configuration updated for '{org.name}' ({org.razorpay_route_account_id}).",
+            "success",
+        )
+    else:
+        flash(f"Payout configuration updated for '{org.name}' (Route unlinked).", "success")
+
+    if next_target == "organizations":
+        return redirect(url_for("platform.organizations_list"))
     return redirect(url_for("platform.organization_detail", id=id))
 
 
@@ -650,15 +687,70 @@ def sender_identity_reassign(id: uuid.UUID) -> Any:
 def platform_templates() -> Any:
     """Platform Admin control plane for default MessageTemplates, tenant requests, and Meta WhatsApp submission."""
     from app.models.message_template import MessageTemplate, MessageTemplateRequest
+    from app.models.platform_access_log import PlatformAccessLog
     from app.services import template_service
 
     admin = current_platform_admin()
     with tenant_bypass():
         template_service.ensure_platform_default_templates()
         if request.method == "POST":
+            request_mode = (request.form.get("request_mode") or "").strip().lower()
             custom_event_key = request.form.get("custom_event_key", "").strip()
-            event_key = custom_event_key or request.form.get("event_key", "").strip()
+            existing_event_key = request.form.get("event_key", "").strip()
+            if request_mode == "request_new":
+                if not custom_event_key:
+                    flash("Please enter a New System Event Key (e.g. trek_reminder_24h).", "danger")
+                    return redirect(url_for("platform.platform_templates"))
+                if custom_event_key.strip().lower() in template_service.EVENT_CATALOG:
+                    flash(
+                        f"System event '{custom_event_key}' already exists — choose 'Update Existing Message' to edit it.",
+                        "warning",
+                    )
+                    return redirect(url_for("platform.platform_templates"))
+                event_key = custom_event_key
+                allow_custom = True
+            elif request_mode == "update_existing":
+                event_key = existing_event_key
+                allow_custom = bool(existing_event_key)
+            else:
+                event_key = custom_event_key or existing_event_key
+                allow_custom = bool(custom_event_key)
+
+            raw_target_org = (request.form.get("org_id") or "").strip()
+            variant_label = (request.form.get("variant_label") or "").strip() or None
             try:
+                if raw_target_org:
+                    target_org = db.get_or_404(Organization, uuid.UUID(raw_target_org))
+                    req = template_service.propose_template_change_for_tenant(
+                        org_id=target_org.id,
+                        admin_id=admin.id,
+                        event_key=event_key,
+                        channel=request.form.get("channel", "").strip(),
+                        subject=request.form.get("subject", "").strip() or None,
+                        body=request.form.get("body", "").strip(),
+                        action_button_label=request.form.get("action_button_label", "").strip() or None,
+                        action_button_url_var=request.form.get("action_button_url_var", "").strip() or None,
+                        meta_template_name=request.form.get("meta_template_name", "").strip() or None,
+                        meta_category=request.form.get("meta_category", "").strip() or None,
+                        include_policy_footer=request.form.get("include_policy_footer") in ("on", "true", "1", "yes"),
+                        allow_custom=True,
+                        variant_label=variant_label,
+                    )
+                    db.session.add(
+                        PlatformAccessLog(
+                            platform_admin_id=admin.id,
+                            organization_id=target_org.id,
+                            action=f"template_proposal:{req.event_key}:{req.variant_label or 'variant'}"[:100],
+                        )
+                    )
+                    db.session.commit()
+                    flash(
+                        f"Proposed variant {req.variant_label} ({req.event_key}/{req.channel}) for '{target_org.name}'. "
+                        "It will NOT go live until the Tenant Admin approves it.",
+                        "info",
+                    )
+                    return redirect(url_for("platform.platform_templates"))
+
                 tpl = template_service.save_template(
                     org_id=None,
                     event_key=event_key,
@@ -671,16 +763,22 @@ def platform_templates() -> Any:
                     meta_category=request.form.get("meta_category", "").strip() or None,
                     meta_status=request.form.get("meta_status", "").strip() or None,
                     include_policy_footer=request.form.get("include_policy_footer") in ("on", "true", "1", "yes"),
-                    allow_custom=bool(custom_event_key),
+                    allow_custom=allow_custom,
+                    variant_label=variant_label,
                 )
                 db.session.commit()
-                flash(f"Saved platform default template {tpl.event_key} ({tpl.channel}, v{tpl.version}).", "success")
+                flash(
+                    f"Saved platform default template {tpl.event_key} ({tpl.channel}, {tpl.variant_label or f'v{tpl.version}'}).",
+                    "success",
+                )
                 return redirect(url_for("platform.platform_templates"))
             except (ValueError, template_service.TemplateSecurityError) as exc:
                 db.session.rollback()
                 flash(str(exc), "danger")
 
+        orgs = Organization.query.order_by(Organization.name.asc()).all()
         matrix = template_service.list_catalog_matrix(None)
+        tenant_branches = template_service.list_tenant_template_branches()
         template_requests = MessageTemplateRequest.query.order_by(MessageTemplateRequest.created_at.desc()).all()
         tenant_wa_templates = (
             MessageTemplate.query.filter(
@@ -694,7 +792,9 @@ def platform_templates() -> Any:
     return render_template(
         "platform/templates.html",
         admin=admin,
+        orgs=orgs,
         matrix=matrix,
+        tenant_branches=tenant_branches,
         template_requests=template_requests,
         tenant_wa_templates=tenant_wa_templates,
         event_catalog=template_service.EVENT_CATALOG,
@@ -711,7 +811,11 @@ def platform_template_request_approve(req_id: uuid.UUID) -> Any:
 
     admin = current_platform_admin()
     submit_to_meta = request.form.get("submit_to_meta") in ("on", "true", "1", "yes")
+    require_tenant_approval = request.form.get("require_tenant_approval") in ("on", "true", "1", "yes")
     reviewer_notes = request.form.get("reviewer_notes", "").strip() or None
+    override_body = request.form.get("override_body")
+    override_subject = request.form.get("override_subject")
+    override_variant_label = request.form.get("override_variant_label")
     with tenant_bypass():
         req = db.get_or_404(MessageTemplateRequest, req_id)
         try:
@@ -720,20 +824,38 @@ def platform_template_request_approve(req_id: uuid.UUID) -> Any:
                 admin_id=admin.id,
                 submit_to_meta=submit_to_meta,
                 reviewer_notes=reviewer_notes,
+                require_tenant_approval=require_tenant_approval,
+                override_body=override_body,
+                override_subject=override_subject,
+                override_variant_label=override_variant_label,
             )
-            db.session.add(
-                PlatformAccessLog(
-                    platform_admin_id=admin.id,
-                    organization_id=req.organization_id,
-                    action=f"template_request.approved:{tpl.event_key}:{tpl.channel}"[:100],
+            if tpl is None:
+                db.session.add(
+                    PlatformAccessLog(
+                        platform_admin_id=admin.id,
+                        organization_id=req.organization_id,
+                        action=f"template_request.sent_to_tenant:{req.event_key}:{req.channel}"[:100],
+                    )
                 )
-            )
-            db.session.commit()
-            flash(
-                f"Approved tenant template request for {tpl.event_key} ({tpl.channel}, v{tpl.version})"
-                + (" and submitted to Meta." if submit_to_meta and tpl.channel == "whatsapp" else "."),
-                "success",
-            )
+                db.session.commit()
+                flash(
+                    f"Updated request ({req.variant_label or 'variant'}) sent to Tenant Admin for final approval.",
+                    "info",
+                )
+            else:
+                db.session.add(
+                    PlatformAccessLog(
+                        platform_admin_id=admin.id,
+                        organization_id=req.organization_id,
+                        action=f"template_request.approved:{tpl.event_key}:{tpl.channel}"[:100],
+                    )
+                )
+                db.session.commit()
+                flash(
+                    f"Approved tenant template request ({tpl.variant_label or f'v{tpl.version}'}) for {tpl.event_key} ({tpl.channel}, v{tpl.version})"
+                    + (" and submitted to Meta." if submit_to_meta and tpl.channel == "whatsapp" else "."),
+                    "success",
+                )
         except (ValueError, template_service.TemplateSecurityError) as exc:
             db.session.rollback()
             flash(f"Could not approve/submit template request: {exc}", "danger")
@@ -808,28 +930,84 @@ def platform_template_meta_sync(tpl_id: uuid.UUID) -> Any:
 @platform_root_bp.route("/policies", methods=["GET", "POST"])
 @platform_admin_required
 def platform_policies() -> Any:
-    """Platform Admin control plane for platform default versioned Policies."""
+    """Platform Admin control plane for Global Default Policies and per-tenant Policy overrides (non-destructive)."""
+    from app.models.platform_access_log import PlatformAccessLog
     from app.services import policy_service
 
     admin = current_platform_admin()
+    raw_org = (request.values.get("org_id") or "").strip()
+    target_org_id: Optional[uuid.UUID] = None
+    if raw_org:
+        try:
+            target_org_id = uuid.UUID(raw_org)
+        except (ValueError, TypeError):
+            target_org_id = None
+
     with tenant_bypass():
+        policy_service.ensure_platform_default_policies()
+        selected_org = db.session.get(Organization, target_org_id) if target_org_id else None
+        if target_org_id and selected_org is None:
+            flash("Selected organization not found; showing global defaults.", "warning")
+            target_org_id = None
+
         if request.method == "POST":
+            action = (request.form.get("action") or "publish").strip().lower()
             try:
-                pol = policy_service.publish_policy(
-                    org_id=None,
-                    policy_type=request.form.get("policy_type", "").strip(),
-                    title=request.form.get("title", "").strip(),
-                    body=request.form.get("body", "").strip(),
-                )
+                if action == "restore":
+                    ver_raw = (request.form.get("version_id") or "").strip()
+                    ver_id = uuid.UUID(ver_raw)
+                    pol = policy_service.restore_policy_version(target_org_id, ver_id)
+                    msg = f"Restored {pol.policy_type} as new saved version v{pol.version}."
+                    audit_tag = f"policy.restore:{pol.policy_type}:v{pol.version}"
+                elif action == "revert_default":
+                    if target_org_id is None:
+                        raise ValueError("Global defaults cannot be reverted to a parent default.")
+                    pt = request.form.get("policy_type", "").strip()
+                    policy_service.revert_to_platform_default(target_org_id, pt)
+                    msg = f"Reverted '{selected_org.name}' {pt} policy to inherit Platform Default (all prior versions preserved)."
+                    audit_tag = f"policy.revert_default:{pt}"
+                else:
+                    pol = policy_service.publish_policy(
+                        org_id=target_org_id,
+                        policy_type=request.form.get("policy_type", "").strip(),
+                        title=request.form.get("title", "").strip(),
+                        body=request.form.get("body", "").strip(),
+                    )
+                    scope_label = selected_org.name if selected_org else "Platform Default"
+                    msg = f"Published {scope_label} {pol.policy_type} policy v{pol.version}."
+                    audit_tag = f"policy.publish:{pol.policy_type}:v{pol.version}"
+
+                if selected_org is not None:
+                    db.session.add(
+                        PlatformAccessLog(
+                            platform_admin_id=admin.id,
+                            organization_id=selected_org.id,
+                            action=audit_tag[:100],
+                        )
+                    )
                 db.session.commit()
-                flash(f"Published platform {pol.policy_type} policy v{pol.version}.", "success")
-                return redirect(url_for("platform.platform_policies"))
-            except ValueError as exc:
+                flash(msg, "success")
+                return redirect(
+                    url_for("platform.platform_policies", org_id=str(target_org_id))
+                    if target_org_id
+                    else url_for("platform.platform_policies")
+                )
+            except (ValueError, TypeError) as exc:
                 db.session.rollback()
                 flash(str(exc), "danger")
 
-        policies = policy_service.list_resolved_policies(None)
-    return render_template("platform/policies.html", admin=admin, policies=policies)
+        orgs = Organization.query.order_by(Organization.name.asc()).all()
+        policies = policy_service.list_resolved_policies(target_org_id)
+        all_history = policy_service.list_policy_history(target_org_id)
+    return render_template(
+        "platform/policies.html",
+        admin=admin,
+        orgs=orgs,
+        selected_org=selected_org,
+        selected_org_id=str(target_org_id) if target_org_id else "",
+        policies=policies,
+        all_history=all_history,
+    )
 
 
 @platform_bp.route("/messages", methods=["GET"])
@@ -900,6 +1078,8 @@ def platform_billing() -> Any:
             selected_org_id = None
 
     with tenant_bypass():
+        from app.services import contract_connect_service
+
         billing_service.ensure_default_channel_pricing()
         plan_configs = platform_config_service.list_plan_configs()
         platform_settings = platform_config_service.list_platform_settings()
@@ -909,6 +1089,20 @@ def platform_billing() -> Any:
         prices = ChannelPricing.query.filter_by(is_active=True).order_by(ChannelPricing.channel.asc()).all()
         orgs = Organization.query.order_by(Organization.name.asc()).all()
         overviews = [billing_service.get_tenant_billing_overview(o.id) for o in orgs]
+        commission_rows = [
+            {
+                "org": o,
+                "rates": platform_config_service.get_effective_commission_rates(o.id),
+                "active_contract": contract_connect_service.get_active_contract(o.id),
+            }
+            for o in orgs
+        ]
+        override_org = next((o for o in orgs if o.id == selected_org_id), orgs[0] if orgs else None)
+        tenant_settings = (
+            platform_config_service.list_effective_settings_for_org(override_org.id)
+            if override_org is not None
+            else []
+        )
         db.session.commit()
 
         inv_q = PlatformTenantInvoice.query
@@ -925,6 +1119,9 @@ def platform_billing() -> Any:
         prices=prices,
         plan_configs=plan_configs,
         platform_settings=platform_settings,
+        tenant_settings=tenant_settings,
+        override_org=override_org,
+        commission_rows=commission_rows,
         default_gst_rate_pct=default_gst_rate_pct,
         overviews=overviews,
         statements=overviews,
@@ -941,8 +1138,11 @@ def platform_billing() -> Any:
 @platform_admin_required
 def platform_billing_plan_update(tier_key: str) -> Any:
     from decimal import Decimal, InvalidOperation
+    from app.models.platform_access_log import PlatformAccessLog
     from app.services import platform_config_service
 
+    admin = current_platform_admin()
+    apply_scope = (request.form.get("apply_scope") or "catalog_only").strip().lower()
     with tenant_bypass():
         try:
             rent = Decimal(request.form.get("monthly_rent", "0").strip() or "0")
@@ -953,15 +1153,95 @@ def platform_billing_plan_update(tier_key: str) -> Any:
                 default_monthly_quota_units=quota,
                 description=request.form.get("description"),
             )
+            synced_orgs = []
+            if apply_scope == "matching_tenants":
+                synced_orgs = platform_config_service.apply_subscription_tier_to_tenants(
+                    plan.tier_key,
+                    matching_only=True,
+                    monthly_rent=plan.monthly_rent,
+                    monthly_quota_units=plan.default_monthly_quota_units,
+                    sync_billing=True,
+                )
+            elif apply_scope == "all_tenants":
+                synced_orgs = platform_config_service.apply_subscription_tier_to_tenants(
+                    plan.tier_key,
+                    apply_to_all=True,
+                    monthly_rent=plan.monthly_rent,
+                    monthly_quota_units=plan.default_monthly_quota_units,
+                    sync_billing=True,
+                )
+            for org in synced_orgs:
+                db.session.add(
+                    PlatformAccessLog(
+                        platform_admin_id=admin.id,
+                        organization_id=org.id,
+                        action=f"plan.sync:{plan.tier_key}:{apply_scope}"[:100],
+                    )
+                )
             db.session.commit()
+            suffix = f" (applied to {len(synced_orgs)} tenant(s))" if synced_orgs else ""
             flash(
-                f"Updated plan '{plan.name}': rent ₹{plan.monthly_rent}, default quota {plan.default_monthly_quota_units}.",
+                f"Updated plan '{plan.name}': rent ₹{plan.monthly_rent}, default quota {plan.default_monthly_quota_units}{suffix}.",
                 "success",
             )
         except (ValueError, InvalidOperation) as exc:
             db.session.rollback()
             flash(str(exc), "danger")
-    return redirect(url_for("platform.platform_billing"))
+    return redirect(url_for("platform.platform_billing") + "#subscription-plans")
+
+
+@platform_bp.route("/billing/plans/assign", methods=["POST"])
+@platform_admin_required
+def platform_billing_plan_assign() -> Any:
+    """Assigns or updates a subscription tier for one, a few selected, or all tenants."""
+    from decimal import Decimal, InvalidOperation
+    from app.models.platform_access_log import PlatformAccessLog
+    from app.services import platform_config_service
+
+    admin = current_platform_admin()
+    tier_key = (request.form.get("tier_key") or "enterprise").strip().lower()
+    target_mode = (request.form.get("target_mode") or "selected").strip().lower()
+    sync_billing = request.form.get("sync_billing", "on") in ("on", "true", "1", "yes")
+    rent_raw = (request.form.get("monthly_rent") or "").strip()
+    quota_raw = (request.form.get("monthly_quota_units") or "").strip()
+
+    with tenant_bypass():
+        try:
+            rent_val = Decimal(rent_raw) if rent_raw else None
+            quota_val = int(quota_raw) if quota_raw else None
+            org_ids: list[uuid.UUID] = []
+            for raw_id in request.form.getlist("org_ids"):
+                clean_id = (raw_id or "").strip()
+                if clean_id:
+                    org_ids.append(uuid.UUID(clean_id))
+
+            updated = platform_config_service.apply_subscription_tier_to_tenants(
+                tier_key,
+                org_ids=org_ids,
+                apply_to_all=(target_mode == "all"),
+                monthly_rent=rent_val,
+                monthly_quota_units=quota_val,
+                sync_billing=sync_billing,
+            )
+            for org in updated:
+                db.session.add(
+                    PlatformAccessLog(
+                        platform_admin_id=admin.id,
+                        organization_id=org.id,
+                        action=f"plan.assign:{tier_key}:{target_mode}"[:100],
+                    )
+                )
+            db.session.commit()
+            names = ", ".join(o.name for o in updated[:5])
+            extra = f" (+{len(updated) - 5} more)" if len(updated) > 5 else ""
+            flash(
+                f"Applied '{tier_key.title()}' subscription tier to {len(updated)} tenant(s): {names}{extra}.",
+                "success",
+            )
+        except (ValueError, InvalidOperation) as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+    return redirect(url_for("platform.platform_billing") + "#subscription-plans")
 
 
 @platform_bp.route("/billing/settings", methods=["POST"])
@@ -985,6 +1265,95 @@ def platform_billing_settings_update() -> Any:
             db.session.rollback()
             flash(f"Invalid platform setting value: {exc}", "danger")
     return redirect(url_for("platform.platform_billing"))
+
+
+@platform_bp.route("/organizations/<uuid:org_id>/settings", methods=["POST"])
+@platform_admin_required
+def platform_tenant_settings_update(org_id: uuid.UUID) -> Any:
+    """Saves or clears per-tenant overrides for tax, commission, quotas, and upload limits."""
+    from decimal import InvalidOperation
+    from app.models.platform_access_log import PlatformAccessLog
+    from app.services import platform_config_service
+
+    admin = current_platform_admin()
+    next_target = (request.form.get("next") or "").strip()
+    with tenant_bypass():
+        org = db.get_or_404(Organization, org_id)
+        try:
+            updated_keys = []
+            for item in platform_config_service.list_platform_settings():
+                field_name = f"tenant_setting_{item.key}"
+                if field_name in request.form:
+                    val = request.form.get(field_name, "")
+                    res = platform_config_service.set_tenant_setting_override(org.id, item.key, val)
+                    if res is not None:
+                        updated_keys.append(item.key)
+            db.session.add(
+                PlatformAccessLog(
+                    platform_admin_id=admin.id,
+                    organization_id=org.id,
+                    action=f"tenant_settings.update:{len(updated_keys)}_overrides"[:100],
+                )
+            )
+            db.session.commit()
+            flash(f"Saved per-tenant parameter overrides for '{org.name}'.", "success")
+        except (ValueError, InvalidOperation) as exc:
+            db.session.rollback()
+            flash(f"Invalid tenant setting override: {exc}", "danger")
+
+    if next_target == "org_detail":
+        return redirect(url_for("platform.organization_detail", id=org_id) + "#tenant-settings")
+    return redirect(url_for("platform.platform_billing", org_id=str(org_id)) + "#tenant-parameters")
+
+
+@platform_bp.route("/organizations/<uuid:org_id>/commission", methods=["POST"])
+@platform_admin_required
+def platform_tenant_commission_update(org_id: uuid.UUID) -> Any:
+    """Quick per-tenant commission override endpoint (Razorpay Route split % & telemetry est. %)."""
+    from decimal import InvalidOperation
+    from app.models.platform_access_log import PlatformAccessLog
+    from app.services import platform_config_service
+
+    admin = current_platform_admin()
+    action = (request.form.get("action") or "save").strip().lower()
+    next_target = (request.form.get("next") or "").strip()
+    with tenant_bypass():
+        org = db.get_or_404(Organization, org_id)
+        try:
+            if action == "reset":
+                platform_config_service.set_tenant_setting_override(org.id, "razorpay_commission_percent", "")
+                platform_config_service.set_tenant_setting_override(org.id, "monitoring_commission_rate_pct", "")
+                audit_action = "tenant_commission.reset_global"
+                msg = f"Reset commission rates for '{org.name}' back to Global Defaults."
+            else:
+                route_val = request.form.get("razorpay_commission_percent", "").strip()
+                mon_val = request.form.get("monitoring_commission_rate_pct", "").strip()
+                if route_val and not mon_val:
+                    mon_val = route_val
+                platform_config_service.set_tenant_setting_override(
+                    org.id, "razorpay_commission_percent", route_val
+                )
+                platform_config_service.set_tenant_setting_override(
+                    org.id, "monitoring_commission_rate_pct", mon_val
+                )
+                audit_action = f"tenant_commission.update:{route_val or 'global'}/{mon_val or 'global'}"[:100]
+                msg = f"Updated commission settings for '{org.name}'."
+            db.session.add(
+                PlatformAccessLog(
+                    platform_admin_id=admin.id,
+                    organization_id=org.id,
+                    action=audit_action,
+                )
+            )
+            db.session.commit()
+            flash(msg, "success")
+        except (ValueError, InvalidOperation) as exc:
+            db.session.rollback()
+            flash(f"Invalid commission rate: {exc}", "danger")
+
+    if next_target == "org_detail":
+        return redirect(url_for("platform.organization_detail", id=org_id) + "#tenant-settings")
+    return redirect(url_for("platform.platform_billing", org_id=str(org_id)) + "#tenant-commissions")
 
 
 @platform_bp.route("/billing/pricing", methods=["POST"])
@@ -1426,4 +1795,417 @@ def platform_custom_template_deliver(req_id: uuid.UUID) -> Any:
         db.session.commit()
     flash(f"Delivered custom template '{req.title}' ({layout_style}) to tenant library.", "success")
     return redirect(url_for("platform.platform_itinerary_templates"))
+
+
+@platform_bp.route("/organizations/<uuid:id>/contracts", methods=["POST"])
+@platform_admin_required
+def organization_create_contract(id: uuid.UUID) -> Any:
+    """Drafts, sends, or activates a Platform <-> Agency contract and aligns billing settings."""
+    from datetime import date
+    from decimal import Decimal, InvalidOperation
+    from app.models.platform_access_log import PlatformAccessLog
+    from app.services import contract_connect_service
+
+    admin = current_platform_admin()
+    with tenant_bypass():
+        org = db.get_or_404(Organization, id)
+        try:
+            start_raw = request.form.get("start_date", "").strip()
+            end_raw = request.form.get("end_date", "").strip()
+            rent_raw = request.form.get("monthly_rent", "").strip()
+            addon_raw = request.form.get("feature_addon_fee", "0").strip()
+            setup_raw = request.form.get("setup_fee", "0").strip()
+            quota_raw = request.form.get("monthly_quota_units", "").strip()
+            comm_raw = request.form.get("platform_commission_pct", "2.50").strip()
+            sla_raw = request.form.get("sla_uptime_pct", "99.90").strip()
+            due_raw = request.form.get("payment_due_day", "5").strip()
+            notice_raw = request.form.get("notice_period_days", "30").strip()
+
+            contract = contract_connect_service.create_contract(
+                org.id,
+                title=request.form.get("title", ""),
+                subscription_tier=request.form.get("subscription_tier", org.subscription_tier or "enterprise"),
+                billing_mode=request.form.get("billing_mode", "plan"),
+                billing_cycle=request.form.get("billing_cycle", "monthly"),
+                monthly_rent=Decimal(rent_raw) if rent_raw else None,
+                feature_addon_fee=Decimal(addon_raw or "0"),
+                setup_fee=Decimal(setup_raw or "0"),
+                monthly_quota_units=int(quota_raw) if quota_raw else None,
+                platform_commission_pct=Decimal(comm_raw or "2.50"),
+                payment_due_day=int(due_raw or 5),
+                autopay_required=request.form.get("autopay_required") in ("on", "true", "1", "yes"),
+                start_date=date.fromisoformat(start_raw) if start_raw else None,
+                end_date=date.fromisoformat(end_raw) if end_raw else None,
+                auto_renew=request.form.get("auto_renew", "on") in ("on", "true", "1", "yes"),
+                notice_period_days=int(notice_raw or 30),
+                sla_uptime_pct=Decimal(sla_raw or "99.90"),
+                commercial_terms=request.form.get("commercial_terms", ""),
+                initial_status=request.form.get("initial_status", "pending_acceptance"),
+                admin_id=admin.id,
+            )
+            db.session.add(
+                PlatformAccessLog(
+                    platform_admin_id=admin.id,
+                    organization_id=org.id,
+                    action=f"contract.create:{contract.contract_number}:{contract.status}"[:100],
+                )
+            )
+            db.session.commit()
+            flash(
+                f"Contract {contract.contract_number} created ({contract.status.replace('_', ' ')}).",
+                "success",
+            )
+        except (ValueError, InvalidOperation) as exc:
+            db.session.rollback()
+            flash(f"Could not create contract: {exc}", "danger")
+    if (request.form.get("next") or "").strip() == "contracts":
+        return redirect(url_for("platform.platform_contracts"))
+    return redirect(url_for("platform.organization_detail", id=id) + "#agency-contract")
+
+
+@platform_bp.route("/organizations/<uuid:id>/contracts/<uuid:contract_id>/action", methods=["POST"])
+@platform_admin_required
+def organization_contract_action(id: uuid.UUID, contract_id: uuid.UUID) -> Any:
+    """Lifecycle transitions on an agency contract (send, activate + sync billing, sync_billing, terminate)."""
+    from app.models.agency_platform import AgencyContract
+    from app.models.platform_access_log import PlatformAccessLog
+    from app.services import contract_connect_service
+
+    admin = current_platform_admin()
+    action = (request.form.get("action") or "").strip().lower()
+    next_target = (request.form.get("next") or "").strip()
+    with tenant_bypass():
+        org = db.get_or_404(Organization, id)
+        try:
+            if action == "send":
+                c = contract_connect_service.send_contract_for_acceptance(contract_id, org.id)
+                msg = f"Contract {c.contract_number} sent to agency for review & acceptance."
+            elif action == "activate":
+                c = contract_connect_service.activate_contract(
+                    contract_id,
+                    org.id,
+                    accepted_by_name=f"Platform Admin ({admin.name})",
+                    sync_billing=True,
+                )
+                msg = f"Contract {c.contract_number} activated and synced with agency billing profile."
+            elif action == "sync_billing":
+                c = AgencyContract.query.filter_by(id=contract_id, organization_id=org.id).first()
+                if c is None:
+                    raise ValueError("Contract not found for this agency.")
+                contract_connect_service.sync_contract_to_billing(c)
+                msg = f"Synced billing profile with contract {c.contract_number}."
+            elif action == "terminate":
+                reason = request.form.get("termination_reason", "").strip()
+                c = contract_connect_service.terminate_contract(contract_id, org.id, reason=reason)
+                msg = f"Contract {c.contract_number} terminated."
+            else:
+                raise ValueError(f"Unsupported contract action: '{action}'.")
+
+            db.session.add(
+                PlatformAccessLog(
+                    platform_admin_id=admin.id,
+                    organization_id=org.id,
+                    action=f"contract.{action}:{c.contract_number}"[:100],
+                )
+            )
+            db.session.commit()
+            flash(msg, "success")
+        except ValueError as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+    if next_target == "contracts":
+        return redirect(url_for("platform.platform_contracts"))
+    return redirect(url_for("platform.organization_detail", id=id) + "#agency-contract")
+
+
+@platform_bp.route("/contracts/<uuid:contract_id>/pdf", methods=["GET"])
+@platform_admin_required
+def platform_contract_pdf(contract_id: uuid.UUID) -> Any:
+    """Downloads or renders the official PDF for a Platform <-> Agency contract."""
+    from flask import Response
+    from app.models.agency_platform import AgencyContract
+    from app.services import contract_connect_service
+
+    with tenant_bypass():
+        contract = db.get_or_404(AgencyContract, contract_id)
+        org = db.get_or_404(Organization, contract.organization_id)
+        pdf_bytes = None
+        if contract.pdf_path:
+            abs_p = (
+                contract.pdf_path
+                if os.path.isabs(contract.pdf_path)
+                else os.path.join(os.getcwd(), contract.pdf_path)
+            )
+            if os.path.exists(abs_p):
+                with open(abs_p, "rb") as fh:
+                    pdf_bytes = fh.read()
+        if pdf_bytes is None:
+            pdf_bytes = contract_connect_service.render_contract_pdf(contract, org)
+            db.session.commit()
+    return Response(
+        pdf_bytes,
+        mimetype="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{contract.contract_number}.pdf"'},
+    )
+
+
+@platform_bp.route("/organizations/<uuid:id>/connect/threads", methods=["POST"])
+@platform_admin_required
+def organization_connect_create_thread(id: uuid.UUID) -> Any:
+    """Starts a new issue discussion or partnership conversation with the agency."""
+    from app.models.platform_access_log import PlatformAccessLog
+    from app.services import contract_connect_service
+
+    admin = current_platform_admin()
+    with tenant_bypass():
+        org = db.get_or_404(Organization, id)
+        try:
+            c_raw = request.form.get("contract_id", "").strip()
+            inv_raw = request.form.get("invoice_id", "").strip()
+            contract_id = uuid.UUID(c_raw) if c_raw else None
+            invoice_id = uuid.UUID(inv_raw) if inv_raw else None
+
+            thread = contract_connect_service.create_thread(
+                org.id,
+                subject=request.form.get("subject", ""),
+                category=request.form.get("category", "general"),
+                priority=request.form.get("priority", "normal"),
+                initial_message=request.form.get("message", ""),
+                opened_by_role="platform_admin",
+                opened_by_name=admin.name or "Platform Operator",
+                opened_by_email=admin.email,
+                contract_id=contract_id,
+                invoice_id=invoice_id,
+                sender_platform_admin_id=admin.id,
+            )
+            db.session.add(
+                PlatformAccessLog(
+                    platform_admin_id=admin.id,
+                    organization_id=org.id,
+                    action=f"connect.thread.create:{thread.thread_number}"[:100],
+                )
+            )
+            db.session.commit()
+            flash(f"Discussion {thread.thread_number} started with '{org.name}'.", "success")
+        except ValueError as exc:
+            db.session.rollback()
+            flash(f"Could not start discussion: {exc}", "danger")
+    if (request.form.get("next") or "").strip() == "contracts":
+        return redirect(url_for("platform.platform_contracts") + "#connect-inbox")
+    return redirect(url_for("platform.organization_detail", id=id) + "#agency-connect")
+
+
+@platform_bp.route("/organizations/<uuid:id>/connect/threads/<uuid:thread_id>/reply", methods=["POST"])
+@platform_admin_required
+def organization_connect_reply(id: uuid.UUID, thread_id: uuid.UUID) -> Any:
+    """Posts a Platform Operator reply (or internal note) onto an agency discussion thread."""
+    from app.models.platform_access_log import PlatformAccessLog
+    from app.services import contract_connect_service
+
+    admin = current_platform_admin()
+    next_target = (request.form.get("next") or "").strip()
+    with tenant_bypass():
+        org = db.get_or_404(Organization, id)
+        try:
+            is_internal = request.form.get("is_internal_note") in ("on", "true", "1", "yes")
+            contract_connect_service.post_message(
+                thread_id,
+                org.id,
+                sender_role="platform_admin",
+                sender_name=admin.name or "Platform Operator",
+                sender_email=admin.email,
+                body=request.form.get("body", ""),
+                sender_platform_admin_id=admin.id,
+                is_internal_note=is_internal,
+            )
+            db.session.add(
+                PlatformAccessLog(
+                    platform_admin_id=admin.id,
+                    organization_id=org.id,
+                    action=f"connect.reply:{'internal' if is_internal else 'public'}"[:100],
+                )
+            )
+            db.session.commit()
+            flash("Internal operator note added." if is_internal else "Reply sent to agency.", "success")
+        except ValueError as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+    if next_target == "contracts":
+        return redirect(url_for("platform.platform_contracts") + "#connect-inbox")
+    return redirect(url_for("platform.organization_detail", id=id) + "#agency-connect")
+
+
+@platform_bp.route("/organizations/<uuid:id>/connect/threads/<uuid:thread_id>/status", methods=["POST"])
+@platform_admin_required
+def organization_connect_status(id: uuid.UUID, thread_id: uuid.UUID) -> Any:
+    """Updates issue discussion status from Platform Admin console."""
+    from app.models.platform_access_log import PlatformAccessLog
+    from app.services import contract_connect_service
+
+    admin = current_platform_admin()
+    next_target = (request.form.get("next") or "").strip()
+    with tenant_bypass():
+        org = db.get_or_404(Organization, id)
+        try:
+            new_status = request.form.get("status", "resolved")
+            thread = contract_connect_service.update_thread_status(thread_id, org.id, new_status)
+            db.session.add(
+                PlatformAccessLog(
+                    platform_admin_id=admin.id,
+                    organization_id=org.id,
+                    action=f"connect.status:{thread.thread_number}:{thread.status}"[:100],
+                )
+            )
+            db.session.commit()
+            flash(f"Thread {thread.thread_number} marked as '{thread.status.replace('_', ' ')}'.", "success")
+        except ValueError as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+    if next_target == "contracts":
+        return redirect(url_for("platform.platform_contracts") + "#connect-inbox")
+    return redirect(url_for("platform.organization_detail", id=id) + "#agency-connect")
+
+
+@platform_bp.route("/contracts", methods=["GET", "POST"])
+@platform_root_bp.route("/contracts", methods=["GET", "POST"])
+@platform_admin_required
+def platform_contracts() -> Any:
+    """Dedicated Platform Admin hub for managing all Agency <-> Platform contracts and issue discussions."""
+    from datetime import date
+    from decimal import Decimal, InvalidOperation
+    from app.models.platform_access_log import PlatformAccessLog
+    from app.services import contract_connect_service
+
+    admin = current_platform_admin()
+    raw_org = (request.args.get("org_id") or "").strip()
+    status_filter = (request.args.get("status") or "").strip().lower()
+    selected_org_id: Optional[uuid.UUID] = None
+    if raw_org:
+        try:
+            selected_org_id = uuid.UUID(raw_org)
+        except (ValueError, TypeError):
+            selected_org_id = None
+
+    with tenant_bypass():
+        if request.method == "POST":
+            form_kind = (request.form.get("form_kind") or "contract").strip()
+            target_org_raw = (request.form.get("organization_id") or "").strip()
+            try:
+                target_org_id = uuid.UUID(target_org_raw)
+            except (ValueError, TypeError):
+                flash("Please select a valid target organization.", "danger")
+                return redirect(url_for("platform.platform_contracts"))
+            org = db.get_or_404(Organization, target_org_id)
+
+            if form_kind == "thread":
+                try:
+                    c_raw = request.form.get("contract_id", "").strip()
+                    thread = contract_connect_service.create_thread(
+                        org.id,
+                        subject=request.form.get("subject", ""),
+                        category=request.form.get("category", "general"),
+                        priority=request.form.get("priority", "normal"),
+                        initial_message=request.form.get("message", ""),
+                        opened_by_role="platform_admin",
+                        opened_by_name=admin.name or "Platform Operator",
+                        opened_by_email=admin.email,
+                        contract_id=uuid.UUID(c_raw) if c_raw else None,
+                        sender_platform_admin_id=admin.id,
+                    )
+                    db.session.add(
+                        PlatformAccessLog(
+                            platform_admin_id=admin.id,
+                            organization_id=org.id,
+                            action=f"connect.thread.create:{thread.thread_number}"[:100],
+                        )
+                    )
+                    db.session.commit()
+                    flash(f"Discussion {thread.thread_number} started with '{org.name}'.", "success")
+                except (ValueError, InvalidOperation) as exc:
+                    db.session.rollback()
+                    flash(f"Could not start discussion: {exc}", "danger")
+                return redirect(url_for("platform.platform_contracts") + "#connect-inbox")
+
+            try:
+                start_raw = request.form.get("start_date", "").strip()
+                end_raw = request.form.get("end_date", "").strip()
+                rent_raw = request.form.get("monthly_rent", "").strip()
+                addon_raw = request.form.get("feature_addon_fee", "0").strip()
+                setup_raw = request.form.get("setup_fee", "0").strip()
+                quota_raw = request.form.get("monthly_quota_units", "").strip()
+                comm_raw = request.form.get("platform_commission_pct", "2.50").strip()
+                sla_raw = request.form.get("sla_uptime_pct", "99.90").strip()
+                due_raw = request.form.get("payment_due_day", "5").strip()
+                notice_raw = request.form.get("notice_period_days", "30").strip()
+
+                contract = contract_connect_service.create_contract(
+                    org.id,
+                    title=request.form.get("title", ""),
+                    subscription_tier=request.form.get("subscription_tier", org.subscription_tier or "enterprise"),
+                    billing_mode=request.form.get("billing_mode", "plan"),
+                    billing_cycle=request.form.get("billing_cycle", "monthly"),
+                    monthly_rent=Decimal(rent_raw) if rent_raw else None,
+                    feature_addon_fee=Decimal(addon_raw or "0"),
+                    setup_fee=Decimal(setup_raw or "0"),
+                    monthly_quota_units=int(quota_raw) if quota_raw else None,
+                    platform_commission_pct=Decimal(comm_raw or "2.50"),
+                    payment_due_day=int(due_raw or 5),
+                    autopay_required=request.form.get("autopay_required") in ("on", "true", "1", "yes"),
+                    start_date=date.fromisoformat(start_raw) if start_raw else None,
+                    end_date=date.fromisoformat(end_raw) if end_raw else None,
+                    auto_renew=request.form.get("auto_renew", "on") in ("on", "true", "1", "yes"),
+                    notice_period_days=int(notice_raw or 30),
+                    sla_uptime_pct=Decimal(sla_raw or "99.90"),
+                    commercial_terms=request.form.get("commercial_terms", ""),
+                    initial_status=request.form.get("initial_status", "pending_acceptance"),
+                    admin_id=admin.id,
+                )
+                db.session.add(
+                    PlatformAccessLog(
+                        platform_admin_id=admin.id,
+                        organization_id=org.id,
+                        action=f"contract.create:{contract.contract_number}:{contract.status}"[:100],
+                    )
+                )
+                db.session.commit()
+                flash(
+                    f"Contract {contract.contract_number} created for '{org.name}' ({contract.status.replace('_', ' ')}).",
+                    "success",
+                )
+            except (ValueError, InvalidOperation) as exc:
+                db.session.rollback()
+                flash(f"Could not create contract: {exc}", "danger")
+            return redirect(url_for("platform.platform_contracts"))
+
+        orgs = Organization.query.order_by(Organization.name.asc()).all()
+        contracts = contract_connect_service.list_platform_contracts(
+            org_id=selected_org_id,
+            status=status_filter or None,
+        )
+        threads = contract_connect_service.list_platform_threads(org_id=selected_org_id)
+        all_contracts = contract_connect_service.list_platform_contracts()
+        all_threads = contract_connect_service.list_platform_threads()
+
+    active_count = sum(1 for c in all_contracts if c.status == "active")
+    pending_count = sum(1 for c in all_contracts if c.status == "pending_acceptance")
+    open_threads_count = sum(
+        1 for t in all_threads if t.status in ("open", "awaiting_agency", "awaiting_platform")
+    )
+    return render_template(
+        "platform/contracts.html",
+        admin=admin,
+        orgs=orgs,
+        contracts=contracts,
+        threads=threads,
+        selected_org_id=str(selected_org_id) if selected_org_id else "",
+        status_filter=status_filter,
+        total_contracts_count=len(all_contracts),
+        active_contracts_count=active_count,
+        pending_contracts_count=pending_count,
+        open_threads_count=open_threads_count,
+        billing_cycle_labels=contract_connect_service.BILLING_CYCLE_LABELS,
+        thread_category_labels=contract_connect_service.THREAD_CATEGORY_LABELS,
+        thread_status_labels=contract_connect_service.THREAD_STATUS_LABELS,
+        today_str=date.today().isoformat(),
+    )
 

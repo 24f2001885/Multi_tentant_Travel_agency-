@@ -41,6 +41,7 @@ def generate_invoice(booking) -> Optional[Invoice]:
         "GST_RATE_PERCENT",
         "booking_gst_rate_percent",
         "",
+        org_id=org.id,
     )
 
     if not gst_number or not gst_rate_str:

@@ -160,7 +160,12 @@ def test_onboard_organization_displays_temp_password(client_platform, platform_a
 
 
 def test_update_organization_payout_settings(client_platform, platform_admin, org_a):
-    """Platform operator can configure Razorpay Route account ID and GST number from the UI."""
+    """Platform operator can configure Razorpay Route account ID and GST number from detail and list views without clobbering theme."""
+    with tenant_bypass():
+        org_ref = db.session.get(Organization, org_a.id)
+        org_ref.theme = "modern_alpine"
+        db.session.commit()
+
     login_resp = client_platform.post(
         "/platform/login",
         data={"email": platform_admin.email, "password": "change-me-platform-password"},
@@ -182,3 +187,23 @@ def test_update_organization_payout_settings(client_platform, platform_admin, or
         reloaded_org = db.session.get(Organization, org_a.id)
         assert reloaded_org.razorpay_route_account_id == "acc_TestRazorpay123"
         assert reloaded_org.gst_number == "07AAAAA0000A1Z5"
+        assert reloaded_org.theme == "modern_alpine"
+
+    # Inline update from /platform/organizations preserves gst_number/theme and immediately renders Linked account
+    inline_resp = client_platform.post(
+        f"/platform/organizations/{org_a.id}/payout",
+        data={
+            "razorpay_route_account_id": "acc_InlineUpdated999",
+            "next": "organizations",
+        },
+        follow_redirects=True,
+    )
+    assert inline_resp.status_code == 200
+    assert b"Linked" in inline_resp.data
+    assert b"acc_InlineUpdated999" in inline_resp.data
+
+    with tenant_bypass():
+        reloaded_org2 = db.session.get(Organization, org_a.id)
+        assert reloaded_org2.razorpay_route_account_id == "acc_InlineUpdated999"
+        assert reloaded_org2.gst_number == "07AAAAA0000A1Z5"
+        assert reloaded_org2.theme == "modern_alpine"

@@ -265,6 +265,7 @@ class StarterTemplateFallback:
         self.action_button_url_var = starter["action_button_url_var"] if channel == "email" else None
         self.variable_schema = list(meta["variables"])
         self.version = 1
+        self.variant_label = "m1"
         self.is_active = True
         self.meta_template_name = starter["meta_template_name"] if channel == "whatsapp" else None
         self.meta_category = meta["meta_category"] if channel == "whatsapp" else None
@@ -522,6 +523,63 @@ def list_catalog_matrix(org_id: Optional[uuid.UUID]) -> List[Dict[str, Any]]:
     return rows
 
 
+def _next_variant_label(
+    org_id: Optional[uuid.UUID],
+    event_key: str,
+    channel: str,
+    locale: str = "en",
+    *,
+    next_version: int = 1,
+    explicit_label: Optional[str] = None,
+) -> str:
+    clean = (explicit_label or "").strip()[:48]
+    if clean:
+        return clean
+    if org_id is None:
+        return f"m{next_version}"
+
+    platform_tpl = (
+        MessageTemplate.query.filter(
+            MessageTemplate.organization_id.is_(None),
+            MessageTemplate.event_key == event_key,
+            MessageTemplate.channel == channel,
+            MessageTemplate.locale == locale,
+            MessageTemplate.is_active.is_(True),
+        )
+        .order_by(MessageTemplate.version.desc())
+        .first()
+    )
+    base_m = platform_tpl.version if platform_tpl is not None else 1
+
+    existing_self = (
+        MessageTemplate.query.filter_by(
+            organization_id=org_id,
+            event_key=event_key,
+            channel=channel,
+            locale=locale,
+        )
+        .order_by(MessageTemplate.version.desc())
+        .first()
+    )
+    if existing_self is not None and getattr(existing_self, "variant_label", None):
+        return existing_self.variant_label
+
+    other_orgs = (
+        MessageTemplate.query.filter(
+            MessageTemplate.organization_id.isnot(None),
+            MessageTemplate.organization_id != org_id,
+            MessageTemplate.event_key == event_key,
+            MessageTemplate.channel == channel,
+            MessageTemplate.locale == locale,
+        )
+        .with_entities(MessageTemplate.organization_id)
+        .distinct()
+        .all()
+    )
+    branch_idx = len(other_orgs) + 1
+    return f"m{base_m}.{branch_idx}"
+
+
 def save_template(
     *,
     org_id: Optional[uuid.UUID],
@@ -537,6 +595,7 @@ def save_template(
     meta_status: Optional[str] = None,
     include_policy_footer: bool = True,
     allow_custom: bool = False,
+    variant_label: Optional[str] = None,
 ) -> MessageTemplate:
     """Creates/updates a versioned tenant override or platform default after SSTI validation."""
     canonical_key = normalize_event_key(event_key, allow_custom=allow_custom)
@@ -595,6 +654,14 @@ def save_template(
     if clean_url_var and clean_url_var not in ALLOWED_TEMPLATE_VARIABLES:
         raise ValueError(f"Disallowed action URL variable: {clean_url_var}")
 
+    resolved_variant = _next_variant_label(
+        org_id,
+        canonical_key,
+        ch,
+        loc,
+        next_version=next_ver,
+        explicit_label=variant_label,
+    )
     schema_vars = list(EVENT_CATALOG[canonical_key]["variables"]) if canonical_key in EVENT_CATALOG else sorted(ALLOWED_TEMPLATE_VARIABLES)
     tpl = MessageTemplate(
         organization_id=org_id,
@@ -607,6 +674,7 @@ def save_template(
         action_button_url_var=clean_url_var,
         variable_schema=schema_vars,
         version=next_ver,
+        variant_label=resolved_variant,
         is_active=True,
         meta_template_name=clean_meta_name,
         meta_category=clean_meta_cat,
@@ -804,6 +872,7 @@ def submit_template_change_request(
     meta_category: Optional[str] = None,
     include_policy_footer: bool = True,
     allow_custom: bool = False,
+    variant_label: Optional[str] = None,
 ) -> MessageTemplateRequest:
     """Validates and queues a tenant's message template request for Platform Admin review & Meta submission."""
     canonical_key = normalize_event_key(event_key, allow_custom=allow_custom)
@@ -824,6 +893,9 @@ def submit_template_change_request(
     if clean_meta_cat and clean_meta_cat not in META_CATEGORIES:
         raise ValueError(f"Unsupported meta_category: {meta_category}")
 
+    computed_variant = _next_variant_label(
+        org_id, canonical_key, ch, "en", explicit_label=variant_label
+    )
     req = MessageTemplateRequest(
         organization_id=org_id,
         requested_by_user_id=requested_by_user_id,
@@ -838,7 +910,76 @@ def submit_template_change_request(
         meta_category=clean_meta_cat if ch == "whatsapp" else None,
         include_policy_footer=bool(include_policy_footer),
         is_custom_event=canonical_key not in EVENT_CATALOG,
+        variant_label=computed_variant,
+        requested_by_role="tenant_admin",
         status="pending",
+    )
+    db.session.add(req)
+    db.session.flush()
+    return req
+
+
+def propose_template_change_for_tenant(
+    *,
+    org_id: uuid.UUID,
+    admin_id: Optional[uuid.UUID],
+    event_key: str,
+    channel: str,
+    subject: Optional[str],
+    body: str,
+    action_button_label: Optional[str] = None,
+    action_button_url_var: Optional[str] = None,
+    meta_template_name: Optional[str] = None,
+    meta_category: Optional[str] = None,
+    include_policy_footer: bool = True,
+    allow_custom: bool = True,
+    variant_label: Optional[str] = None,
+    reviewer_notes: Optional[str] = None,
+) -> MessageTemplateRequest:
+    """
+    Platform Admin proposes a tenant-specific variant (e.g. m1.1 / m1.2) or revised wording.
+    Remains in `awaiting_tenant_approval` and CANNOT activate for the tenant until Tenant Admin approves it.
+    """
+    canonical_key = normalize_event_key(event_key, allow_custom=allow_custom)
+    ch = (channel or "").strip().lower()
+    if ch not in CHANNELS:
+        raise ValueError(f"Unsupported channel: {channel}")
+    if not body or not body.strip():
+        raise ValueError("Template body cannot be empty.")
+
+    validate_template_syntax(subject or "")
+    validate_template_syntax(body)
+
+    clean_url_var = (action_button_url_var or "").strip() or None
+    if clean_url_var and clean_url_var not in ALLOWED_TEMPLATE_VARIABLES:
+        raise ValueError(f"Disallowed action URL variable: {clean_url_var}")
+
+    clean_meta_cat = (meta_category or "").strip().lower() or None
+    if clean_meta_cat and clean_meta_cat not in META_CATEGORIES:
+        raise ValueError(f"Unsupported meta_category: {meta_category}")
+
+    computed_variant = _next_variant_label(
+        org_id, canonical_key, ch, "en", explicit_label=variant_label
+    )
+    req = MessageTemplateRequest(
+        organization_id=org_id,
+        requested_by_user_id=None,
+        event_key=canonical_key,
+        channel=ch,
+        locale="en",
+        subject=(subject or "").strip() or None,
+        body=body.strip(),
+        action_button_label=(action_button_label or "").strip() or None,
+        action_button_url_var=clean_url_var,
+        meta_template_name=(meta_template_name or "").strip() or None,
+        meta_category=clean_meta_cat if ch == "whatsapp" else None,
+        include_policy_footer=bool(include_policy_footer),
+        is_custom_event=canonical_key not in EVENT_CATALOG,
+        variant_label=computed_variant,
+        requested_by_role="platform_admin",
+        status="awaiting_tenant_approval",
+        reviewer_notes=(reviewer_notes or "").strip() or "Proposed by Platform Admin; awaiting tenant approval.",
+        reviewed_by_platform_admin_id=admin_id,
     )
     db.session.add(req)
     db.session.flush()
@@ -851,21 +992,57 @@ def approve_template_change_request(
     admin_id: Optional[uuid.UUID] = None,
     submit_to_meta: bool = False,
     reviewer_notes: Optional[str] = None,
+    require_tenant_approval: bool = False,
+    override_body: Optional[str] = None,
+    override_subject: Optional[str] = None,
+    override_variant_label: Optional[str] = None,
 ) -> MessageTemplate:
-    """Platform Admin approves a tenant template request, activates the override, and optionally submits to Meta."""
+    """
+    Platform Admin reviews a tenant template request.
+    If awaiting_tenant_approval (or Platform Admin modified/flagged for tenant sign-off),
+    cannot activate directly — tenant approval is required first.
+    """
+    if req.status == "awaiting_tenant_approval":
+        raise ValueError(
+            "This template change is awaiting Tenant Admin approval and cannot be activated by Platform Admin alone."
+        )
+
+    final_body = (override_body if override_body is not None and override_body.strip() else req.body).strip()
+    final_subject = (override_subject.strip() or None) if override_subject is not None else req.subject
+    final_variant = (override_variant_label or "").strip()[:48] or req.variant_label
+    body_changed = bool(override_body is not None and override_body.strip() and override_body.strip() != req.body.strip())
+
+    if require_tenant_approval or body_changed:
+        validate_template_syntax(final_subject or "")
+        validate_template_syntax(final_body)
+        req.subject = final_subject
+        req.body = final_body
+        if final_variant:
+            req.variant_label = final_variant
+        req.status = "awaiting_tenant_approval"
+        req.reviewed_by_platform_admin_id = admin_id
+        req.reviewer_notes = (
+            (reviewer_notes or "").strip()
+            or "Updated by Platform Admin; awaiting Tenant Admin approval before activation."
+        )
+        req.updated_at = datetime.now(timezone.utc)
+        db.session.flush()
+        return None  # type: ignore[return-value]
+
     tpl = save_template(
         org_id=req.organization_id,
         event_key=req.event_key,
         channel=req.channel,
         locale=req.locale,
-        subject=req.subject,
-        body=req.body,
+        subject=final_subject,
+        body=final_body,
         action_button_label=req.action_button_label,
         action_button_url_var=req.action_button_url_var,
         meta_template_name=req.meta_template_name,
         meta_category=req.meta_category,
         include_policy_footer=req.include_policy_footer,
         allow_custom=True,
+        variant_label=final_variant,
     )
     if submit_to_meta and tpl.channel == "whatsapp" and tpl.meta_template_name:
         submit_whatsapp_template_to_meta(tpl, req.organization_id)
@@ -877,6 +1054,94 @@ def approve_template_change_request(
     req.updated_at = datetime.now(timezone.utc)
     db.session.flush()
     return tpl
+
+
+def tenant_approve_template_request(
+    req: MessageTemplateRequest,
+    org_id: uuid.UUID,
+    *,
+    tenant_user_id: int,
+) -> MessageTemplate:
+    """Tenant Admin approves and activates a platform-proposed (or modified) message variant."""
+    if req.organization_id != org_id:
+        raise ValueError("Template request does not belong to this organization.")
+    if req.status != "awaiting_tenant_approval":
+        raise ValueError(f"Only requests awaiting tenant approval can be approved here (status: {req.status}).")
+
+    tpl = save_template(
+        org_id=org_id,
+        event_key=req.event_key,
+        channel=req.channel,
+        locale=req.locale,
+        subject=req.subject,
+        body=req.body,
+        action_button_label=req.action_button_label,
+        action_button_url_var=req.action_button_url_var,
+        meta_template_name=req.meta_template_name,
+        meta_category=req.meta_category,
+        include_policy_footer=req.include_policy_footer,
+        allow_custom=True,
+        variant_label=req.variant_label,
+    )
+    req.status = "approved"
+    req.approved_template_id = tpl.id
+    req.tenant_approved_by_user_id = tenant_user_id
+    req.tenant_approved_at = datetime.now(timezone.utc)
+    req.updated_at = datetime.now(timezone.utc)
+    db.session.flush()
+    return tpl
+
+
+def tenant_reject_template_request(
+    req: MessageTemplateRequest,
+    org_id: uuid.UUID,
+    *,
+    tenant_user_id: int,
+    notes: Optional[str] = None,
+) -> MessageTemplateRequest:
+    if req.organization_id != org_id:
+        raise ValueError("Template request does not belong to this organization.")
+    if req.status != "awaiting_tenant_approval":
+        raise ValueError("Only requests awaiting tenant approval can be declined here.")
+    req.status = "rejected"
+    req.tenant_approved_by_user_id = tenant_user_id
+    req.reviewer_notes = (notes or "").strip() or "Declined by Tenant Admin."
+    req.updated_at = datetime.now(timezone.utc)
+    db.session.flush()
+    return req
+
+
+def revert_template_to_platform_default(
+    org_id: uuid.UUID,
+    event_key: str,
+    channel: str,
+    locale: str = "en",
+) -> int:
+    """Deactivates active tenant overrides for (event_key, channel) without deleting historical versions."""
+    canonical_key = normalize_event_key(event_key, allow_custom=True)
+    rows = MessageTemplate.query.filter_by(
+        organization_id=org_id,
+        event_key=canonical_key,
+        channel=channel.strip().lower(),
+        locale=locale.strip().lower(),
+        is_active=True,
+    ).all()
+    for row in rows:
+        row.is_active = False
+    db.session.flush()
+    return len(rows)
+
+
+def list_tenant_template_branches() -> List[MessageTemplate]:
+    """Lists all active tenant-specific template branches (m1.1, m1.2, etc.) across tenants."""
+    return (
+        MessageTemplate.query.filter(
+            MessageTemplate.organization_id.isnot(None),
+            MessageTemplate.is_active.is_(True),
+        )
+        .order_by(MessageTemplate.event_key.asc(), MessageTemplate.channel.asc(), MessageTemplate.created_at.asc())
+        .all()
+    )
 
 
 def reject_template_change_request(

@@ -76,6 +76,7 @@ def route_settlement_enabled(org: Optional[Organization]) -> bool:
         "RAZORPAY_PLATFORM_COMMISSION_PERCENT",
         "razorpay_commission_percent",
         "",
+        org_id=org.id,
     )
     return bool(commission and org.razorpay_route_account_id and org.razorpay_route_account_id.strip())
 
@@ -99,6 +100,7 @@ def settle_via_route(payment: Payment) -> None:
         "RAZORPAY_PLATFORM_COMMISSION_PERCENT",
         "razorpay_commission_percent",
         "0",
+        org_id=org.id,
     )
     try:
         commission_pct = Decimal(commission_pct_str)
@@ -143,7 +145,16 @@ def create_gateway_order(booking: Booking, amount: Optional[Decimal] = None) -> 
 
     org = booking.trek.organization if booking.trek else None
     if route_settlement_enabled(org):
-        commission_pct = Decimal(os.environ.get("RAZORPAY_PLATFORM_COMMISSION_PERCENT", "0"))
+        from app.services import platform_config_service
+
+        commission_pct = Decimal(
+            platform_config_service.get_env_or_db_decimal_str(
+                "RAZORPAY_PLATFORM_COMMISSION_PERCENT",
+                "razorpay_commission_percent",
+                "0",
+                org_id=org.id,
+            )
+        )
         commission_amount = (amount * (commission_pct / Decimal("100.00"))).quantize(Decimal("0.01"))
         net_amount = amount - commission_amount
         order_data["transfers"] = [

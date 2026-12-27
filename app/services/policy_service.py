@@ -107,8 +107,27 @@ def resolve_policy(org_id: Optional[uuid.UUID], policy_type: str) -> Any:
     return StarterPolicyFallback(pt)
 
 
+def list_policy_history(
+    org_id: Optional[uuid.UUID],
+    policy_type: Optional[str] = None,
+) -> List[Policy]:
+    """Returns all immutable saved versions for a scope (newest first). Versions are never deleted."""
+    if org_id is None:
+        q = Policy.query.filter(Policy.organization_id.is_(None))
+    else:
+        q = Policy.query.filter_by(organization_id=org_id)
+    if policy_type:
+        q = q.filter_by(policy_type=_validate_policy_type(policy_type))
+    return q.order_by(Policy.policy_type.asc(), Policy.version.desc()).all()
+
+
 def list_resolved_policies(org_id: Optional[uuid.UUID]) -> List[Dict[str, Any]]:
-    """Returns summary cards for all 5 canonical policy types for a tenant or platform."""
+    """Returns summary cards and non-destructive version history for all 5 canonical policy types."""
+    all_history = list_policy_history(org_id)
+    history_by_type: Dict[str, List[Policy]] = {pt: [] for pt in POLICY_TYPES}
+    for row in all_history:
+        history_by_type.setdefault(row.policy_type, []).append(row)
+
     results: List[Dict[str, Any]] = []
     for pt in POLICY_TYPES:
         resolved = resolve_policy(org_id, pt)
@@ -121,6 +140,7 @@ def list_resolved_policies(org_id: Optional[uuid.UUID]) -> List[Dict[str, Any]]:
                 "policy": resolved,
                 "source": source,
                 "version": resolved.version,
+                "history": history_by_type.get(pt, []),
             }
         )
     return results
@@ -170,6 +190,50 @@ def publish_policy(
     db.session.add(policy)
     db.session.flush()
     return policy
+
+
+def restore_policy_version(
+    org_id: Optional[uuid.UUID],
+    policy_id: uuid.UUID,
+) -> Policy:
+    """
+    Restores an older saved policy version as a brand-new monotonic version v(N+1).
+    Existing historical versions are preserved untouched and never deleted.
+    """
+    if org_id is None:
+        target = Policy.query.filter(
+            Policy.id == policy_id,
+            Policy.organization_id.is_(None),
+        ).first()
+    else:
+        target = Policy.query.filter_by(id=policy_id, organization_id=org_id).first()
+
+    if target is None:
+        raise ValueError("Policy version not found for this organization.")
+
+    return publish_policy(org_id, target.policy_type, target.title, target.body)
+
+
+def revert_to_platform_default(
+    org_id: uuid.UUID,
+    policy_type: str,
+) -> int:
+    """
+    Deactivates active tenant-override versions so the tenant inherits the Platform Default
+    without deleting any previously saved tenant policy versions.
+    """
+    if org_id is None:
+        raise ValueError("Cannot revert global platform default policies.")
+    pt = _validate_policy_type(policy_type)
+    active_rows = Policy.query.filter_by(
+        organization_id=org_id,
+        policy_type=pt,
+        is_active=True,
+    ).all()
+    for row in active_rows:
+        row.is_active = False
+    db.session.flush()
+    return len(active_rows)
 
 
 def record_acceptance(

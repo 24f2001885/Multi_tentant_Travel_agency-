@@ -3,17 +3,19 @@ Tenant Admin & Staff routes for Repeatable Trek Departures and
 Curated / Paid / Custom Itinerary Templates (Milestone P20).
 """
 
+import json
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import uuid
 
-from flask import abort, flash, g, redirect, render_template, request, url_for
+from flask import abort, current_app, flash, g, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from app.admin import admin_bp
 from app.auth.decorators import requires_capability, role_required
 from app.extensions import db
-from app.models.itinerary_template import ItineraryTemplate
+from app.models.audit_log import AuditLog
+from app.models.itinerary_template import ItineraryTemplate, TemplatePurchase
 from app.models.trek import Trek
 from app.services import departure_service, id_codec, itinerary_template_service
 
@@ -175,20 +177,127 @@ def itinerary_template_purchase(id: uuid.UUID):
             template=tpl,
             buyer_user_id=current_user.id,
         )
-        # If sandbox/demo confirmation token provided, confirm immediately
+        if purchase.status == "paid":
+            db.session.commit()
+            flash(f"Premium template '{tpl.title}' is already unlocked in your library.", "success")
+            return redirect(url_for("admin.itinerary_templates_list"))
+
         pay_id = request.form.get("razorpay_payment_id", "").strip()
         if pay_id:
             itinerary_template_service.confirm_template_purchase(
                 purchase.razorpay_order_id, pay_id, g.organization.id
             )
-            flash(f"Unlocked premium template '{tpl.title}'.", "success")
-        else:
-            flash(f"Purchase order {purchase.razorpay_order_id} created.", "info")
+            db.session.add(
+                AuditLog.record(
+                    actor_id=current_user.id,
+                    action="template.purchase",
+                    target_type="itinerary_template",
+                    target_id=0,
+                    details=json.dumps(
+                        {
+                            "template_id": str(tpl.id),
+                            "title": tpl.title,
+                            "order_id": purchase.razorpay_order_id,
+                            "amount": str(purchase.amount),
+                        }
+                    ),
+                )
+            )
+            db.session.commit()
+            flash(f"Unlocked premium template '{tpl.title}'! You can now copy it into any trek.", "success")
+            return redirect(url_for("admin.itinerary_templates_list"))
+
         db.session.commit()
+        return redirect(url_for("admin.itinerary_template_checkout", purchase_id=purchase.id))
     except ValueError as exc:
         db.session.rollback()
         flash(str(exc), "danger")
-    return redirect(url_for("admin.itinerary_templates_list"))
+        return redirect(url_for("admin.itinerary_templates_list"))
+
+
+@admin_bp.route("/itinerary-templates/checkout/<uuid:purchase_id>", methods=["GET"])
+@login_required
+@role_required("admin")
+@requires_capability("itinerary.use_templates")
+def itinerary_template_checkout(purchase_id: uuid.UUID):
+    purchase = TemplatePurchase.query.filter_by(
+        id=purchase_id, organization_id=g.organization.id
+    ).first_or_404()
+    tpl = ItineraryTemplate.query.filter_by(id=purchase.template_id).first_or_404()
+    if purchase.status == "paid":
+        flash(f"Premium template '{tpl.title}' is already unlocked.", "success")
+        return redirect(url_for("admin.itinerary_templates_list"))
+
+    razorpay_key = (current_app.config.get("RAZORPAY_KEY_ID") or "").strip()
+    is_live_order = (
+        bool(razorpay_key)
+        and razorpay_key != "rzp_test_placeholder"
+        and not purchase.razorpay_order_id.startswith("order_tpl_")
+    )
+    amount_paise = int((Decimal(str(purchase.amount or tpl.price)) * 100).quantize(Decimal("1")))
+    layout = "shared/sidebar_admin.html" if current_user.role == "admin" else "shared/sidebar_staff.html"
+    return render_template(
+        "admin/template_checkout.html",
+        purchase=purchase,
+        template=tpl,
+        razorpay_key=razorpay_key,
+        amount_paise=amount_paise,
+        is_live_order=is_live_order,
+        layout=layout,
+    )
+
+
+@admin_bp.route("/itinerary-templates/checkout/<uuid:purchase_id>/confirm", methods=["POST"])
+@login_required
+@role_required("admin")
+@requires_capability("itinerary.use_templates")
+def itinerary_template_checkout_confirm(purchase_id: uuid.UUID):
+    purchase = TemplatePurchase.query.filter_by(
+        id=purchase_id, organization_id=g.organization.id
+    ).first_or_404()
+    tpl = ItineraryTemplate.query.filter_by(id=purchase.template_id).first_or_404()
+
+    pay_id = request.form.get("razorpay_payment_id", "").strip()
+    sig = request.form.get("razorpay_signature", "").strip() or None
+    demo_confirm = request.form.get("demo_confirm") in ("1", "true", "on", "yes")
+
+    if not pay_id and demo_confirm:
+        if not purchase.razorpay_order_id.startswith("order_tpl_") and not current_app.config.get("TESTING"):
+            flash("Please complete live Razorpay checkout to unlock this template.", "warning")
+            return redirect(url_for("admin.itinerary_template_checkout", purchase_id=purchase.id))
+        pay_id = f"pay_sandbox_{uuid.uuid4().hex[:14]}"
+
+    try:
+        paid = itinerary_template_service.confirm_template_purchase(
+            purchase.razorpay_order_id,
+            pay_id,
+            g.organization.id,
+            signature=sig,
+        )
+        db.session.add(
+            AuditLog.record(
+                actor_id=current_user.id,
+                action="template.purchase",
+                target_type="itinerary_template",
+                target_id=0,
+                details=json.dumps(
+                    {
+                        "template_id": str(tpl.id),
+                        "title": tpl.title,
+                        "order_id": paid.razorpay_order_id,
+                        "payment_id": paid.razorpay_payment_id,
+                        "amount": str(paid.amount),
+                    }
+                ),
+            )
+        )
+        db.session.commit()
+        flash(f"Payment confirmed! '{tpl.title}' is now unlocked in your template library.", "success")
+        return redirect(url_for("admin.itinerary_templates_list"))
+    except Exception as exc:
+        db.session.rollback()
+        flash(f"Could not confirm payment: {exc}", "danger")
+        return redirect(url_for("admin.itinerary_template_checkout", purchase_id=purchase.id))
 
 
 @admin_bp.route("/itinerary-templates/custom-request", methods=["POST"])

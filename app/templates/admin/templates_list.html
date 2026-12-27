@@ -12,27 +12,94 @@
       </div>
 
       <div class="alert alert-info mb-4" role="alert">
-        <strong>Platform Governance &amp; Meta Verification:</strong> Only <strong>Platform Admin</strong> modifies global defaults and submits or syncs WhatsApp templates with Meta. Submitting the form below creates a <strong>Template Change Request</strong> for Platform Admin approval &amp; Meta submission.
+        <strong>Platform Governance &amp; Tenant Approval:</strong> Only <strong>Platform Admin</strong> modifies global defaults (<code>m1</code>) and submits WhatsApp templates to Meta. Your agency can request its own branch (e.g. <code>m1.1</code>) without changing other tenants' <code>m1</code>, and any change proposed by Platform Admin requires <strong>your agency's approval</strong> before going live.
       </div>
 
+      {% if awaiting_tenant %}
+      <div class="card shadow-sm mb-4 border-warning">
+        <div class="card-header bg-warning-subtle fw-bold text-dark">
+          <i class="bi bi-check2-square me-1"></i>Message Changes Awaiting Your Tenant Approval ({{ awaiting_tenant|length }})
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm align-middle mb-0">
+            <thead class="table-light">
+              <tr><th>Event / Channel</th><th>Variant Tag</th><th>Proposed Subject &amp; Body</th><th>Platform Notes</th><th>Approve / Decline</th></tr>
+            </thead>
+            <tbody>
+              {% for req in awaiting_tenant %}
+              <tr>
+                <td>
+                  <code>{{ req.event_key }}</code>
+                  <div><span class="badge bg-secondary text-uppercase">{{ req.channel }}</span></div>
+                </td>
+                <td><span class="badge bg-primary">{{ req.variant_label or 'tenant branch' }}</span></td>
+                <td class="small">
+                  {% if req.subject %}<div class="fw-semibold">{{ req.subject }}</div>{% endif %}
+                  <div>{{ req.body }}</div>
+                </td>
+                <td class="small text-muted">{{ req.reviewer_notes or 'Proposed update' }}</td>
+                <td>
+                  <div class="d-flex gap-1">
+                    <form method="POST" action="{{ url_for('admin.templates_request_tenant_approve', req_id=req.id) }}">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                      <button type="submit" class="btn btn-sm btn-success">Approve &amp; Activate</button>
+                    </form>
+                    <form method="POST" action="{{ url_for('admin.templates_request_tenant_reject', req_id=req.id) }}">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                      <button type="submit" class="btn btn-sm btn-outline-danger">Decline</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+
       <div class="card shadow-sm mb-4">
-        <div class="card-header bg-white fw-bold" id="templateFormTitle" data-default-title="Request Template Update / Customization">Request Template Update / Customization</div>
+        <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <span class="fw-bold" id="templateFormTitle" data-default-title="Update Existing Message Template" data-new-title="Request New Event Message Template">Update Existing Message Template</span>
+          <span class="small text-muted">Choose whether to edit an existing message or create a brand-new event key</span>
+        </div>
         <div class="card-body">
           <form method="POST" action="{{ url_for('admin.templates_list') }}" id="templateEditorForm" class="row g-3">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-            <div class="col-md-3">
-              <label class="form-label fw-semibold">System Event</label>
+
+            <div class="col-12">
+              <div class="btn-group w-100" role="group" aria-label="Message change action mode">
+                <input type="radio" class="btn-check" name="request_mode" id="modeUpdateExisting" value="update_existing" autocomplete="off" checked>
+                <label class="btn btn-outline-primary" for="modeUpdateExisting">
+                  <i class="bi bi-pencil-square me-1"></i> Update Existing Message
+                </label>
+
+                <input type="radio" class="btn-check" name="request_mode" id="modeRequestNew" value="request_new" autocomplete="off">
+                <label class="btn btn-outline-success" for="modeRequestNew">
+                  <i class="bi bi-plus-circle me-1"></i> Request New Event / Custom Message
+                </label>
+              </div>
+            </div>
+
+            <div class="col-md-4" id="existingEventWrap">
+              <label class="form-label fw-semibold">Existing Message Event</label>
               <select name="event_key" class="form-select" required>
                 {% for key, meta in event_catalog.items() %}
                   <option value="{{ key }}">{{ meta.label }} ({{ key }})</option>
                 {% endfor %}
+                {% for row in matrix %}
+                  {% if row.event_key not in event_catalog and row.channel == 'email' %}
+                    <option value="{{ row.event_key }}">{{ row.event_label }} ({{ row.event_key }})</option>
+                  {% endif %}
+                {% endfor %}
               </select>
             </div>
-            <div class="col-md-3">
-              <label class="form-label fw-semibold">Custom Event Key (Optional)</label>
-              <input type="text" name="custom_event_key" class="form-control" placeholder="e.g. trek_reminder_24h">
+            <div class="col-md-4 d-none" id="newEventWrap">
+              <label class="form-label fw-semibold">New System Event Key</label>
+              <input type="text" name="custom_event_key" class="form-control" placeholder="e.g. trek_reminder_24h" disabled>
+              <div class="form-text">Lowercase snake_case identifier for a brand-new message trigger.</div>
             </div>
-            <div class="col-md-2">
+            <div class="col-md-3">
               <label class="form-label fw-semibold">Channel</label>
               <select name="channel" class="form-select" required>
                 <option value="email">Email</option>
@@ -40,7 +107,7 @@
                 <option value="whatsapp">WhatsApp</option>
               </select>
             </div>
-            <div class="col-md-4">
+            <div class="col-md-5">
               <label class="form-label fw-semibold">Email Subject (Email only)</label>
               <input type="text" name="subject" class="form-control" placeholder="e.g. Booking Confirmed: {{ '{{' }} trek_name {{ '}}' }}">
             </div>
@@ -69,13 +136,17 @@
               <label class="form-label fw-semibold">Meta Template Name (WA)</label>
               <input type="text" name="meta_template_name" class="form-control" placeholder="booking_confirmation_v1">
             </div>
-            <div class="col-md-3">
+            <div class="col-md-2">
               <label class="form-label fw-semibold">Meta Category (WA)</label>
               <select name="meta_category" class="form-select">
                 <option value="utility">utility</option>
                 <option value="marketing">marketing</option>
                 <option value="authentication">authentication</option>
               </select>
+            </div>
+            <div class="col-md-2">
+              <label class="form-label fw-semibold">Variant Tag</label>
+              <input type="text" name="variant_label" class="form-control" placeholder="Auto (e.g. m1.1)">
             </div>
             <div class="col-12 d-flex justify-content-between align-items-center">
               <div class="form-check">
@@ -84,7 +155,7 @@
               </div>
               <div class="d-flex gap-2">
                 <button type="button" id="templateFormReset" class="btn btn-outline-secondary">Reset</button>
-                <button type="submit" class="btn btn-primary">Send Request to Platform Admin</button>
+                <button type="submit" id="templateFormSubmit" class="btn btn-primary" data-update-label="Send Update Request to Platform Admin" data-new-label="Request New Event Template">Send Update Request to Platform Admin</button>
               </div>
             </div>
           </form>
@@ -116,11 +187,11 @@
                 <td><span class="badge bg-secondary text-uppercase">{{ row.channel }}</span></td>
                 <td>
                   {% if row.source == 'tenant_override' %}
-                    <span class="badge bg-primary">Tenant v{{ tpl.version }}</span>
+                    <span class="badge bg-primary">{{ tpl.variant_label or 'Tenant' }} &middot; v{{ tpl.version }}</span>
                   {% elif row.source == 'platform_default' %}
-                    <span class="badge bg-info text-dark">Platform v{{ tpl.version }}</span>
+                    <span class="badge bg-info text-dark">{{ tpl.variant_label or ('m' ~ tpl.version) }} (Platform)</span>
                   {% else %}
-                    <span class="badge bg-light text-dark border">Starter</span>
+                    <span class="badge bg-light text-dark border">m1 (Starter)</span>
                   {% endif %}
                 </td>
                 <td class="small">
@@ -162,6 +233,12 @@
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                         <button type="submit" class="btn btn-sm btn-outline-secondary">Test Send</button>
                       </form>
+                      <form method="POST" action="{{ url_for('admin.templates_revert_default') }}" class="d-inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                        <input type="hidden" name="event_key" value="{{ row.event_key }}"/>
+                        <input type="hidden" name="channel" value="{{ row.channel }}"/>
+                        <button type="submit" class="btn btn-sm btn-outline-dark" title="Revert to shared Platform Default without deleting saved versions">Use Default</button>
+                      </form>
                     {% endif %}
                   </div>
                 </td>
@@ -177,23 +254,28 @@
         <div class="table-responsive">
           <table class="table table-hover align-middle mb-0 small">
             <thead class="table-light">
-              <tr><th>Event</th><th>Channel</th><th>Requested Subject / Body</th><th>Meta Name</th><th>Status</th><th>Platform Notes</th></tr>
+              <tr><th>Event</th><th>Channel</th><th>Variant</th><th>Requested Subject / Body</th><th>Meta Name</th><th>Status</th><th>Platform Notes</th></tr>
             </thead>
             <tbody>
               {% for req in requests %}
               <tr>
                 <td><code>{{ req.event_key }}</code></td>
                 <td><span class="badge bg-secondary text-uppercase">{{ req.channel }}</span></td>
+                <td><span class="badge bg-light text-dark border">{{ req.variant_label or '—' }}</span></td>
                 <td>
                   {% if req.subject %}<div class="fw-semibold">{{ req.subject }}</div>{% endif %}
                   <div class="text-muted">{{ req.body }}</div>
                 </td>
                 <td><code>{{ req.meta_template_name or '—' }}</code></td>
-                <td><span class="badge bg-{{ 'success' if req.status == 'approved' else ('warning text-dark' if req.status == 'pending' else 'danger') }}">{{ req.status }}</span></td>
+                <td>
+                  <span class="badge bg-{{ 'success' if req.status == 'approved' else ('primary' if req.status == 'awaiting_tenant_approval' else ('warning text-dark' if req.status == 'pending' else 'danger')) }}">
+                    {{ 'awaiting tenant approval' if req.status == 'awaiting_tenant_approval' else req.status }}
+                  </span>
+                </td>
                 <td class="text-muted">{{ req.reviewer_notes or '—' }}</td>
               </tr>
               {% else %}
-              <tr><td colspan="6" class="text-center py-3 text-muted">No template update requests submitted yet.</td></tr>
+              <tr><td colspan="7" class="text-center py-3 text-muted">No template update requests submitted yet.</td></tr>
               {% endfor %}
             </tbody>
           </table>

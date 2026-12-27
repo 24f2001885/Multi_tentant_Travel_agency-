@@ -224,10 +224,10 @@ def get_platform_business_metrics() -> Dict[str, Any]:
         ).scalar()
         gmv = float(gmv_res) if gmv_res is not None else 0.0
 
-        # Estimated platform commissions (DB-configurable or env-overridden)
+        # Estimated platform commissions (per-tenant overrides > env > global DB default)
         from app.services import platform_config_service
 
-        commission_rate = float(
+        default_commission_rate = float(
             platform_config_service.get_env_or_db_decimal_str(
                 "RAZORPAY_PLATFORM_COMMISSION_PERCENT",
                 "monitoring_commission_rate_pct",
@@ -235,10 +235,10 @@ def get_platform_business_metrics() -> Dict[str, Any]:
             )
             or "5.0"
         )
-        estimated_commission = round(gmv * (commission_rate / 100.0), 2)
 
         # Per-tenant breakdown
         tenants_summary: List[Dict[str, Any]] = []
+        total_estimated_commission = 0.0
         orgs = Organization.query.order_by(Organization.created_at.desc()).all()
         for org in orgs:
             b_count = Booking.query.filter_by(organization_id=org.id).count()
@@ -247,14 +247,38 @@ def get_platform_business_metrics() -> Dict[str, Any]:
                 Booking.organization_id == org.id,
                 Booking.status.in_(["confirmed", "completed"])
             ).scalar()
+            rev_float = float(t_rev) if t_rev else 0.0
+            rates = platform_config_service.get_effective_commission_rates(org.id)
+            t_rate_raw = (
+                rates["route_override_value"]
+                or rates["monitoring_override_value"]
+                or rates["route_effective_pct"]
+                or rates["monitoring_effective_pct"]
+                or str(default_commission_rate)
+            )
+            t_rate = float(t_rate_raw)
+            t_comm = round(rev_float * (t_rate / 100.0), 2)
+            total_estimated_commission += t_comm
             tenants_summary.append({
                 "id": str(org.id),
                 "name": org.name,
                 "status": org.status,
                 "users_count": u_count,
                 "bookings_count": b_count,
-                "revenue": float(t_rev) if t_rev else 0.0,
+                "revenue": rev_float,
+                "commission_rate": round(t_rate, 2),
+                "estimated_commission": t_comm,
+                "commission_overridden": bool(
+                    rates["route_is_overridden"] or rates["monitoring_is_overridden"]
+                ),
             })
+
+        estimated_commission = round(total_estimated_commission, 2)
+        blended_rate = (
+            round((estimated_commission / gmv) * 100.0, 2)
+            if gmv > 0
+            else round(default_commission_rate, 2)
+        )
 
         return {
             "total_organizations": total_orgs,
@@ -265,7 +289,7 @@ def get_platform_business_metrics() -> Dict[str, Any]:
             "total_bookings": total_bookings,
             "gross_merchandise_value": gmv,
             "estimated_commission": estimated_commission,
-            "commission_rate_percent": commission_rate,
+            "commission_rate_percent": blended_rate,
             "tenants": tenants_summary,
         }
 

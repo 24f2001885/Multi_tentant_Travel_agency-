@@ -219,3 +219,91 @@ def test_platform_itinerary_views_pricing_add_remove_and_pdf_upload(
     with client_b.session_transaction() as sess:
         sess["_user_id"] = str(admin_b_id)
     assert client_b.get(f"/admin/itinerary-templates/views/magazine/preview?template_id={deliv_id}").status_code == 404
+
+
+def test_premium_template_purchase_routes_to_checkout_and_unlocks(
+    app, org_a, org_b, make_user, client_a, client_b
+):
+    from app.models.itinerary_template import ItineraryTemplate, TemplatePurchase
+
+    with app.app_context(), tenant_context(org_a.id):
+        admin_a = make_user(org_a, role="admin", email="tpl_pay_a@example.com")
+        db.session.get(Organization, org_a.id).tenant_admin_user_id = admin_a.id
+        admin_a_id = admin_a.id
+        db.session.commit()
+
+    with app.app_context(), tenant_context(org_b.id):
+        admin_b = make_user(org_b, role="admin", email="tpl_pay_b@example.com")
+        db.session.get(Organization, org_b.id).tenant_admin_user_id = admin_b.id
+        admin_b_id = admin_b.id
+        db.session.commit()
+
+    # Load templates page so curated starter templates (including High-Altitude Summit Circuit) are ensured
+    with client_a.session_transaction() as sess:
+        sess["_user_id"] = str(admin_a_id)
+
+    lib_before = client_a.get("/admin/itinerary-templates")
+    assert lib_before.status_code == 200
+    assert b"High-Altitude Summit Circuit" in lib_before.data
+    assert b"Purchase &amp; Unlock" in lib_before.data
+
+    with app.app_context():
+        prem_tpl = ItineraryTemplate.query.filter_by(is_premium=True, is_published=True).first()
+        assert prem_tpl is not None
+        prem_id = prem_tpl.id
+
+    # 1. Clicking purchase redirects straight to checkout page (not back to library without checkout)
+    init_resp = client_a.post(
+        f"/admin/itinerary-templates/{prem_id}/purchase",
+        follow_redirects=False,
+    )
+    assert init_resp.status_code == 302
+    assert "/admin/itinerary-templates/checkout/" in init_resp.location
+
+    checkout_page = client_a.get(init_resp.location)
+    assert checkout_page.status_code == 200
+    assert b"Unlock Premium Itinerary Template" in checkout_page.data
+    assert b"Complete Payment" in checkout_page.data
+
+    # 2. Library also surfaces 'Complete Payment & Unlock' for pending orders
+    lib_pending = client_a.get("/admin/itinerary-templates")
+    assert lib_pending.status_code == 200
+    assert b"Complete Payment &amp; Unlock" in lib_pending.data
+
+    with app.app_context(), tenant_context(org_a.id):
+        po = TemplatePurchase.query.filter_by(
+            organization_id=org_a.id, template_id=prem_id, status="initiated"
+        ).first()
+        assert po is not None
+        po_id = po.id
+
+    # 3. Cross-tenant isolation: Org B Admin gets 404 on Org A's checkout & confirm routes
+    with client_b.session_transaction() as sess:
+        sess["_user_id"] = str(admin_b_id)
+    assert client_b.get(f"/admin/itinerary-templates/checkout/{po_id}").status_code == 404
+    assert (
+        client_b.post(
+            f"/admin/itinerary-templates/checkout/{po_id}/confirm",
+            data={"demo_confirm": "1"},
+        ).status_code
+        == 404
+    )
+
+    # 4. Org A completes payment on checkout -> unlocks template and hides Purchase button
+    with client_a.session_transaction() as sess:
+        sess["_user_id"] = str(admin_a_id)
+    confirm_resp = client_a.post(
+        f"/admin/itinerary-templates/checkout/{po_id}/confirm",
+        data={"demo_confirm": "1"},
+        follow_redirects=True,
+    )
+    assert confirm_resp.status_code == 200
+    assert b"is now unlocked in your template library" in confirm_resp.data
+    assert b"Copy to Trek" in confirm_resp.data
+
+    # Org B still sees template as locked for purchase
+    with client_b.session_transaction() as sess:
+        sess["_user_id"] = str(admin_b_id)
+    lib_b = client_b.get("/admin/itinerary-templates")
+    assert lib_b.status_code == 200
+    assert b"Purchase &amp; Unlock" in lib_b.data

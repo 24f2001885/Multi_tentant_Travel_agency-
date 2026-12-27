@@ -11,7 +11,7 @@ from app.extensions import db
 from app.tenancy.scoping import TenantScopedMixin
 
 
-TEMPLATE_REQUEST_STATUSES = ("pending", "approved", "rejected")
+TEMPLATE_REQUEST_STATUSES = ("pending", "awaiting_tenant_approval", "approved", "rejected")
 
 
 class MessageTemplate(db.Model):
@@ -34,6 +34,7 @@ class MessageTemplate(db.Model):
     action_button_url_var = db.Column(db.String(80), nullable=True)
     variable_schema = db.Column(db.JSON, nullable=False, default=list)
     version = db.Column(db.Integer, nullable=False, default=1)
+    variant_label = db.Column(db.String(48), nullable=True)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
 
     # Meta WhatsApp template governance fields
@@ -104,6 +105,8 @@ class MessageTemplateRequest(TenantScopedMixin, db.Model):
     meta_category = db.Column(db.String(32), nullable=True)
     include_policy_footer = db.Column(db.Boolean, nullable=False, default=True)
     is_custom_event = db.Column(db.Boolean, nullable=False, default=False)
+    variant_label = db.Column(db.String(48), nullable=True)
+    requested_by_role = db.Column(db.String(24), nullable=False, default="tenant_admin", server_default="tenant_admin")
     status = db.Column(db.String(24), nullable=False, default="pending", index=True)
     reviewer_notes = db.Column(db.Text, nullable=True)
     approved_template_id = db.Column(
@@ -116,6 +119,12 @@ class MessageTemplateRequest(TenantScopedMixin, db.Model):
         db.ForeignKey("platform_admins.id", ondelete="SET NULL"),
         nullable=True,
     )
+    tenant_approved_by_user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    tenant_approved_at = db.Column(db.DateTime(timezone=True), nullable=True)
     created_at = db.Column(
         db.DateTime(timezone=True),
         nullable=False,
@@ -138,7 +147,7 @@ class MessageTemplateRequest(TenantScopedMixin, db.Model):
             name="ck_message_template_requests_channel",
         ),
         db.CheckConstraint(
-            "status IN ('pending', 'approved', 'rejected')",
+            "status IN ('pending', 'awaiting_tenant_approval', 'approved', 'rejected')",
             name="ck_message_template_requests_status",
         ),
     )

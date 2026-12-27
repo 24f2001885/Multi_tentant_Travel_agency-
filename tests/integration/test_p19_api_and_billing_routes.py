@@ -223,3 +223,205 @@ def test_platform_billing_dynamic_plan_and_settings_routes(client_platform, plat
     )
     assert set_resp.status_code == 200
     assert b"12.00" in set_resp.data
+
+
+def test_per_tenant_platform_parameter_overrides_ui_and_invoicing(
+    app, client_platform, platform_admin, org_a, org_b
+):
+    from decimal import Decimal
+    from app.models.billing import PlatformTenantInvoice
+
+    client_platform.post(
+        "/platform/login",
+        data={"email": platform_admin.email, "password": "change-me-platform-password"},
+        follow_redirects=False,
+    )
+
+    # Set custom 5% platform GST and 4 MB brand asset limit strictly for Org A
+    resp = client_platform.post(
+        f"/platform/organizations/{org_a.id}/settings",
+        data={
+            "tenant_setting_platform_gst_rate_pct": "5.00",
+            "tenant_setting_max_brand_asset_mb": "4",
+            "tenant_setting_razorpay_commission_percent": "1.25",
+            "next": "org_detail",
+        },
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert b"Custom" in resp.data
+
+    # Check Org A vs Org B invoices reflect different effective GST rates (5% vs global 18%)
+    with app.app_context(), tenant_context(org_a.id):
+        inv_a = billing_service.generate_platform_tenant_invoice(
+            org_id=org_a.id,
+            monthly_rent=Decimal("1000.00"),
+            feature_usage_charge=Decimal("0.00"),
+            send_email=False,
+        )
+        assert inv_a.gst_amount == Decimal("50.00")
+        db.session.commit()
+
+    with app.app_context(), tenant_context(org_b.id):
+        inv_b = billing_service.generate_platform_tenant_invoice(
+            org_id=org_b.id,
+            monthly_rent=Decimal("1000.00"),
+            feature_usage_charge=Decimal("0.00"),
+            send_email=False,
+        )
+        assert inv_b.gst_amount == Decimal("180.00")
+        db.session.commit()
+
+    # Verify /platform/billing selector also renders Org A overrides cleanly
+    bill_page = client_platform.get(f"/platform/billing?org_id={org_a.id}")
+    assert bill_page.status_code == 200
+    assert b"Override" in bill_page.data
+    assert b"1.25" in bill_page.data
+
+    # Clearing override reverts Org A back to global default
+    clear_resp = client_platform.post(
+        f"/platform/organizations/{org_a.id}/settings",
+        data={"tenant_setting_platform_gst_rate_pct": ""},
+        follow_redirects=True,
+    )
+    assert clear_resp.status_code == 200
+    with app.app_context(), tenant_context(org_a.id):
+        inv_a2 = billing_service.generate_platform_tenant_invoice(
+            org_id=org_a.id,
+            monthly_rent=Decimal("1000.00"),
+            feature_usage_charge=Decimal("0.00"),
+            send_email=False,
+        )
+        assert inv_a2.gst_amount == Decimal("180.00")
+        assert PlatformTenantInvoice.query.filter_by(organization_id=org_a.id).count() == 2
+
+
+def test_platform_billing_per_tenant_commission_matrix_and_reset(
+    app, org_a, org_b, platform_admin, client_platform
+):
+    from app.services import platform_config_service
+
+    client_platform.post(
+        "/platform/login",
+        data={"email": platform_admin.email, "password": "change-me-platform-password"},
+        follow_redirects=False,
+    )
+
+    # Update Org A to 2.25% and Org B to 7.75% independently via /platform/organizations/<id>/commission
+    r_a = client_platform.post(
+        f"/platform/organizations/{org_a.id}/commission",
+        data={
+            "action": "save",
+            "razorpay_commission_percent": "2.25",
+            "monitoring_commission_rate_pct": "2.25",
+        },
+        follow_redirects=True,
+    )
+    assert r_a.status_code == 200
+    assert b"Per-Tenant Booking &amp; Telemetry Commissions" in r_a.data
+    assert b"2.25%" in r_a.data
+
+    r_b = client_platform.post(
+        f"/platform/organizations/{org_b.id}/commission",
+        data={
+            "action": "save",
+            "razorpay_commission_percent": "7.75",
+            "monitoring_commission_rate_pct": "7.75",
+        },
+        follow_redirects=True,
+    )
+    assert r_b.status_code == 200
+    assert b"7.75%" in r_b.data
+    assert b"2.25%" in r_b.data
+
+    # Reject > 100% cleanly without crashing
+    r_bad = client_platform.post(
+        f"/platform/organizations/{org_a.id}/commission",
+        data={"action": "save", "razorpay_commission_percent": "120"},
+        follow_redirects=True,
+    )
+    assert r_bad.status_code == 200
+    assert b"cannot exceed 100%" in r_bad.data
+
+    # Reset Org A back to global default; Org B keeps 7.75%
+    r_reset = client_platform.post(
+        f"/platform/organizations/{org_a.id}/commission",
+        data={"action": "reset"},
+        follow_redirects=True,
+    )
+    assert r_reset.status_code == 200
+    with app.app_context():
+        assert platform_config_service.get_effective_commission_rates(org_a.id)["route_is_overridden"] is False
+        assert platform_config_service.get_effective_commission_rates(org_b.id)["route_effective_pct"] == "7.75"
+
+    mon = client_platform.get("/platform/monitoring")
+    assert mon.status_code == 200
+    assert b"7.75%" in mon.data
+
+
+def test_platform_billing_tier_assign_one_few_and_all_routes(
+    app, org_a, org_b, platform_admin, client_platform
+):
+    from decimal import Decimal
+    from app.models.organization import Organization
+
+    client_platform.post(
+        "/platform/login",
+        data={"email": platform_admin.email, "password": "change-me-platform-password"},
+        follow_redirects=False,
+    )
+
+    # 1. Assign Starter to ONLY Org A ("one tenant")
+    r_one = client_platform.post(
+        "/platform/billing/plans/assign",
+        data={
+            "tier_key": "starter",
+            "target_mode": "selected",
+            "org_ids": [str(org_a.id)],
+            "sync_billing": "on",
+        },
+        follow_redirects=True,
+    )
+    assert r_one.status_code == 200
+    assert b"Starter" in r_one.data
+
+    with app.app_context():
+        assert db.session.get(Organization, org_a.id).subscription_tier == "starter"
+        assert db.session.get(Organization, org_b.id).subscription_tier == "enterprise"
+
+    # 2. Update Starter pricing + sync matching tenants ("matching_tenants")
+    r_sync = client_platform.post(
+        "/platform/billing/plans/starter/update",
+        data={
+            "monthly_rent": "1199.00",
+            "default_monthly_quota_units": "3500",
+            "apply_scope": "matching_tenants",
+        },
+        follow_redirects=True,
+    )
+    assert r_sync.status_code == 200
+    with app.app_context(), tenant_context(org_a.id):
+        assert billing_service.get_or_create_billing_account(org_a.id).monthly_rent == Decimal("1199.00")
+    with app.app_context(), tenant_context(org_b.id):
+        assert billing_service.get_or_create_billing_account(org_b.id).monthly_rent == Decimal("4999.00")
+
+    # 3. Assign Custom tier with custom rent/quota to ALL tenants ("all")
+    r_all = client_platform.post(
+        "/platform/billing/plans/assign",
+        data={
+            "tier_key": "custom",
+            "target_mode": "all",
+            "monthly_rent": "2999.00",
+            "monthly_quota_units": "15000",
+            "sync_billing": "on",
+        },
+        follow_redirects=True,
+    )
+    assert r_all.status_code == 200
+    with app.app_context():
+        for oid in (org_a.id, org_b.id):
+            assert db.session.get(Organization, oid).subscription_tier == "custom"
+            with tenant_context(oid):
+                acct = billing_service.get_or_create_billing_account(oid)
+                assert acct.monthly_rent == Decimal("2999.00")
+                assert acct.monthly_quota_units == 15000

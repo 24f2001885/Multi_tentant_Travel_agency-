@@ -43,6 +43,7 @@ from app.models.billing import (
     SubscriptionPlanConfig,
     TenantApiKey,
     TenantBillingAccount,
+    TenantPlatformSetting,
     UsageEvent,
 )
 from app.models.trek_departure import TrekDeparture
@@ -53,6 +54,11 @@ from app.models.itinerary_template import (
 )
 from app.models.brand_asset import BrandAsset, PdfRenderJob, TenantBrandConfig
 from app.models.ad_slot import AdSlot
+from app.models.agency_platform import (
+    AgencyContract,
+    AgencyDiscussionMessage,
+    AgencyDiscussionThread,
+)
 
 __all__ = [
     "User",
@@ -103,6 +109,7 @@ __all__ = [
     "PlatformBillingTransaction",
     "PlatformSetting",
     "SubscriptionPlanConfig",
+    "TenantPlatformSetting",
     "TrekDeparture",
     "ItineraryTemplate",
     "TemplatePurchase",
@@ -111,6 +118,9 @@ __all__ = [
     "TenantBrandConfig",
     "PdfRenderJob",
     "AdSlot",
+    "AgencyContract",
+    "AgencyDiscussionThread",
+    "AgencyDiscussionMessage",
 ]
 
 

@@ -185,6 +185,11 @@
                 </a>
             </li>
             <li>
+                <a href="{{ url_for('admin.platform_connect_hub') }}" class="nav-link {% if 'platform_connect' in request.endpoint or 'platform_contract' in request.endpoint or 'platform_thread' in request.endpoint %}active{% else %}text-white{% endif %}">
+                    Platform Connect &amp; Contract
+                </a>
+            </li>
+            <li>
                 <a href="{{ url_for('admin.policies_manage') }}" class="nav-link {% if 'policies' in request.endpoint %}active{% else %}text-white{% endif %}">
                     Policies &amp; Terms
                 </a>

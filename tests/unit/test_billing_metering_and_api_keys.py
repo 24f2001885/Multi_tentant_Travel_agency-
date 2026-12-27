@@ -197,3 +197,208 @@ def test_db_driven_plan_configs_and_settings_increase_decrease(app, org_a, org_b
         acct_b = billing_service.get_or_create_billing_account(org_b.id)
         assert Decimal(str(acct_b.monthly_rent)) == Decimal("499.00")
         assert acct_b.monthly_quota_units == 1000
+
+
+def test_per_tenant_setting_override_isolation_and_runtime_precedence(app, org_a, org_b):
+    from app.services import branding_service, platform_config_service
+
+    with app.app_context():
+        platform_config_service.set_platform_setting("max_brand_asset_mb", "2")
+        platform_config_service.set_platform_setting("razorpay_commission_percent", "5.00")
+        db.session.commit()
+
+    with app.app_context(), tenant_context(org_a.id):
+        platform_config_service.set_tenant_setting_override(org_a.id, "max_brand_asset_mb", "5")
+        platform_config_service.set_tenant_setting_override(org_a.id, "razorpay_commission_percent", "1.50")
+        platform_config_service.set_tenant_setting_override(org_a.id, "default_payment_due_day", "12")
+        db.session.commit()
+
+        assert platform_config_service.get_setting_int("max_brand_asset_mb", 2, org_id=org_a.id) == 5
+        assert (
+            platform_config_service.get_env_or_db_decimal_str(
+                "RAZORPAY_PLATFORM_COMMISSION_PERCENT", "razorpay_commission_percent", "", org_id=org_a.id
+            )
+            == "1.50"
+        )
+        acct_a = billing_service.get_or_create_billing_account(org_a.id)
+        assert acct_a.payment_due_day == 12
+
+        # Valid 3 MB SVG asset succeeds for Org A (limit 5 MB)
+        oversize_payload = b'<svg xmlns="http://www.w3.org/2000/svg"><!-- ' + (b"x" * (3 * 1024 * 1024)) + b' --></svg>'
+        asset_a = branding_service.save_brand_asset(
+            org_id=org_a.id,
+            kind="primary_logo",
+            file_storage_or_bytes=oversize_payload,
+            filename="big.svg",
+        )
+        assert asset_a.id is not None
+
+    with app.app_context(), tenant_context(org_b.id):
+        # Org B keeps global default (2 MB) and rejects the exact same 3 MB upload
+        assert platform_config_service.get_setting_int("max_brand_asset_mb", 2, org_id=org_b.id) == 2
+        with pytest.raises(ValueError, match="exceeds 2 MB"):
+            branding_service.save_brand_asset(
+                org_id=org_b.id,
+                kind="primary_logo",
+                file_storage_or_bytes=oversize_payload,
+                filename="big.svg",
+            )
+
+
+def test_per_tenant_commission_monitoring_and_contract_sync(app, org_a, org_b, make_user):
+    from datetime import date, timedelta
+    from decimal import Decimal
+    from app.models.booking import Booking
+    from app.models.trek import Trek
+    from app.services import contract_connect_service, monitoring_service, platform_config_service
+    from app.tenancy.scoping import tenant_bypass
+
+    with app.app_context():
+        platform_config_service.set_platform_setting("razorpay_commission_percent", "5.00")
+        platform_config_service.set_platform_setting("monitoring_commission_rate_pct", "5.00")
+        db.session.commit()
+
+    with app.app_context(), tenant_context(org_a.id):
+        # Contract activation for Org A sets its independent 2.00% commission
+        c_a = contract_connect_service.create_contract(
+            org_a.id,
+            title="Org A Custom Commission Deal",
+            platform_commission_pct=Decimal("2.00"),
+            initial_status="active",
+        )
+        assert c_a.platform_commission_pct == Decimal("2.00")
+        db.session.commit()
+
+    with app.app_context(), tenant_context(org_b.id):
+        # Org B overrides directly to 8.00%
+        platform_config_service.set_tenant_setting_override(org_b.id, "razorpay_commission_percent", "8.00")
+        platform_config_service.set_tenant_setting_override(org_b.id, "monitoring_commission_rate_pct", "8.00")
+        db.session.commit()
+
+    with app.app_context(), tenant_context(org_a.id):
+        u_a = make_user(org_a, role="trekker", email="comm_a@example.com")
+        t_a = Trek(
+            organization_id=org_a.id,
+            name="Comm Trek A",
+            location="Himalayas",
+            price=Decimal("1000.00"),
+            duration_days=3,
+            total_slots=10,
+            available_slots=9,
+            start_date=date.today() + timedelta(days=10),
+            end_date=date.today() + timedelta(days=12),
+            status="approved",
+        )
+        db.session.add(t_a)
+        db.session.flush()
+        db.session.add(
+            Booking(
+                organization_id=org_a.id,
+                user_id=u_a.id,
+                trek_id=t_a.id,
+                slot_count=1,
+                total_price=Decimal("1000.00"),
+                status="confirmed",
+            )
+        )
+        db.session.commit()
+
+    with app.app_context(), tenant_context(org_b.id):
+        u_b = make_user(org_b, role="trekker", email="comm_b@example.com")
+        t_b = Trek(
+            organization_id=org_b.id,
+            name="Comm Trek B",
+            location="Alps",
+            price=Decimal("1000.00"),
+            duration_days=3,
+            total_slots=10,
+            available_slots=9,
+            start_date=date.today() + timedelta(days=10),
+            end_date=date.today() + timedelta(days=12),
+            status="approved",
+        )
+        db.session.add(t_b)
+        db.session.flush()
+        db.session.add(
+            Booking(
+                organization_id=org_b.id,
+                user_id=u_b.id,
+                trek_id=t_b.id,
+                slot_count=1,
+                total_price=Decimal("1000.00"),
+                status="confirmed",
+            )
+        )
+        db.session.commit()
+
+    with app.app_context(), tenant_bypass():
+        metrics = monitoring_service.get_platform_business_metrics()
+        # Org A: 2% of 1000 = 20.0; Org B: 8% of 1000 = 80.0 => total 100.0 across 2000 GMV
+        by_id = {row["id"]: row for row in metrics["tenants"]}
+        assert by_id[str(org_a.id)]["commission_rate"] == 2.0
+        assert by_id[str(org_a.id)]["estimated_commission"] == 20.0
+        assert by_id[str(org_b.id)]["commission_rate"] == 8.0
+        assert by_id[str(org_b.id)]["estimated_commission"] == 80.0
+        assert metrics["estimated_commission"] == 100.0
+
+        # Validation rejects > 100%
+        with pytest.raises(ValueError, match="cannot exceed 100%"):
+            platform_config_service.set_tenant_setting_override(org_a.id, "razorpay_commission_percent", "105")
+
+
+def test_apply_subscription_tier_one_few_and_all_tenants(app, org_a, org_b):
+    from decimal import Decimal
+    from app.models.organization import Organization
+    from app.services import billing_service, platform_config_service
+    from app.tenancy.scoping import tenant_bypass
+
+    with app.app_context(), tenant_bypass():
+        platform_config_service.ensure_default_plan_configs()
+        creator_id = db.session.get(Organization, org_a.id).created_by_platform_admin_id
+        org_c = Organization(
+            name="Gamma Expeditions",
+            subscription_tier="enterprise",
+            created_by_platform_admin_id=creator_id,
+        )
+        db.session.add(org_c)
+        db.session.commit()
+
+        # Assign Starter to ONLY Org A and Org C (leaving Org B on enterprise)
+        updated_few = platform_config_service.apply_subscription_tier_to_tenants(
+            "starter",
+            org_ids=[org_a.id, org_c.id],
+            sync_billing=True,
+        )
+        assert {o.id for o in updated_few} == {org_a.id, org_c.id}
+        db.session.commit()
+
+        assert db.session.get(Organization, org_a.id).subscription_tier == "starter"
+        assert db.session.get(Organization, org_c.id).subscription_tier == "starter"
+        assert db.session.get(Organization, org_b.id).subscription_tier == "enterprise"
+        assert billing_service.get_or_create_billing_account(org_a.id).monthly_rent == Decimal("999.00")
+
+        # Update Starter plan globally & sync ONLY matching Starter tenants -> updates Org A & Org C, leaves Org B untouched
+        platform_config_service.update_plan_config(
+            "starter", monthly_rent=Decimal("1299.00"), default_monthly_quota_units=3000
+        )
+        synced = platform_config_service.apply_subscription_tier_to_tenants(
+            "starter",
+            matching_only=True,
+            monthly_rent=Decimal("1299.00"),
+            monthly_quota_units=3000,
+            sync_billing=True,
+        )
+        db.session.commit()
+        assert {o.id for o in synced} == {org_a.id, org_c.id}
+        assert billing_service.get_or_create_billing_account(org_a.id).monthly_rent == Decimal("1299.00")
+        assert billing_service.get_or_create_billing_account(org_b.id).monthly_rent == Decimal("4999.00")
+
+        # Apply Growth to ALL tenants cleanly
+        updated_all = platform_config_service.apply_subscription_tier_to_tenants(
+            "growth", apply_to_all=True, sync_billing=True
+        )
+        db.session.commit()
+        assert len(updated_all) >= 3
+        for oid in (org_a.id, org_b.id, org_c.id):
+            assert db.session.get(Organization, oid).subscription_tier == "growth"
+            assert billing_service.get_or_create_billing_account(oid).monthly_rent == Decimal("2499.00")

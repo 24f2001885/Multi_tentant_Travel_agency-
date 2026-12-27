@@ -3,6 +3,7 @@ Tenant Admin routes for Message Templates, Preview/Test-Send, Meta Sync,
 and Versioned Policies (Milestone P17).
 """
 
+import json
 import uuid
 
 from flask import abort, flash, g, jsonify, redirect, render_template, request, url_for
@@ -11,6 +12,7 @@ from flask_login import current_user, login_required
 from app.admin import admin_bp
 from app.auth.decorators import protected_capability_required, role_required
 from app.extensions import db
+from app.models.audit_log import AuditLog
 from app.models.message_template import MessageTemplate, MessageTemplateRequest
 from app.models.policy import POLICY_TYPES
 from app.services import notification_service, policy_service, template_service
@@ -22,8 +24,28 @@ from app.services import notification_service, policy_service, template_service
 @protected_capability_required
 def templates_list():
     if request.method == "POST":
+        request_mode = (request.form.get("request_mode") or "").strip().lower()
         custom_event_key = request.form.get("custom_event_key", "").strip()
-        event_key = custom_event_key or request.form.get("event_key", "").strip()
+        existing_event_key = request.form.get("event_key", "").strip()
+        if request_mode == "request_new":
+            if not custom_event_key:
+                flash("Please enter a New System Event Key (e.g. trek_reminder_24h).", "danger")
+                return redirect(url_for("admin.templates_list"))
+            if custom_event_key.strip().lower() in template_service.EVENT_CATALOG:
+                flash(
+                    f"System event '{custom_event_key}' already exists — choose 'Update Existing Message' to edit it.",
+                    "warning",
+                )
+                return redirect(url_for("admin.templates_list"))
+            event_key = custom_event_key
+            allow_custom = True
+        elif request_mode == "update_existing":
+            event_key = existing_event_key
+            allow_custom = bool(existing_event_key)
+        else:
+            event_key = custom_event_key or existing_event_key
+            allow_custom = bool(custom_event_key)
+
         channel = request.form.get("channel", "").strip()
         subject = request.form.get("subject", "").strip() or None
         body = request.form.get("body", "").strip()
@@ -46,11 +68,12 @@ def templates_list():
                 meta_template_name=meta_template_name,
                 meta_category=meta_category,
                 include_policy_footer=include_policy_footer,
-                allow_custom=bool(custom_event_key),
+                allow_custom=allow_custom,
+                variant_label=request.form.get("variant_label", "").strip() or None,
             )
             db.session.commit()
             flash(
-                f"Submitted template update request for {req.event_key} ({req.channel}) to Platform Admin for review & Meta submission.",
+                f"Submitted template update request for {req.event_key} ({req.channel}, {req.variant_label or 'variant'}) to Platform Admin for review & Meta submission.",
                 "success",
             )
             return redirect(url_for("admin.templates_list"))
@@ -65,14 +88,97 @@ def templates_list():
         .order_by(MessageTemplateRequest.created_at.desc())
         .all()
     )
+    awaiting_tenant = [r for r in requests if r.status == "awaiting_tenant_approval"]
     return render_template(
         "admin/templates_list.html",
         matrix=matrix,
         requests=requests,
+        awaiting_tenant=awaiting_tenant,
         event_catalog=template_service.EVENT_CATALOG,
         allowed_vars=sorted(template_service.ALLOWED_TEMPLATE_VARIABLES),
         approved_wa=approved_wa,
     )
+
+
+@admin_bp.route("/templates/requests/<uuid:req_id>/tenant-approve", methods=["POST"])
+@login_required
+@role_required("admin")
+@protected_capability_required
+def templates_request_tenant_approve(req_id: uuid.UUID):
+    req = MessageTemplateRequest.query.filter_by(
+        id=req_id, organization_id=g.organization_id
+    ).first_or_404()
+    try:
+        tpl = template_service.tenant_approve_template_request(
+            req,
+            g.organization_id,
+            tenant_user_id=current_user.id,
+        )
+        db.session.add(
+            AuditLog.record(
+                actor_id=current_user.id,
+                action="template.tenant_approve",
+                target_type="message_template",
+                target_id=0,
+                details=json.dumps(
+                    {
+                        "event_key": tpl.event_key,
+                        "channel": tpl.channel,
+                        "variant_label": tpl.variant_label,
+                        "version": tpl.version,
+                    }
+                ),
+            )
+        )
+        db.session.commit()
+        flash(
+            f"Approved & activated {tpl.variant_label or f'v{tpl.version}'} for {tpl.event_key} ({tpl.channel}).",
+            "success",
+        )
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("admin.templates_list"))
+
+
+@admin_bp.route("/templates/requests/<uuid:req_id>/tenant-reject", methods=["POST"])
+@login_required
+@role_required("admin")
+@protected_capability_required
+def templates_request_tenant_reject(req_id: uuid.UUID):
+    req = MessageTemplateRequest.query.filter_by(
+        id=req_id, organization_id=g.organization_id
+    ).first_or_404()
+    try:
+        template_service.tenant_reject_template_request(
+            req,
+            g.organization_id,
+            tenant_user_id=current_user.id,
+            notes=request.form.get("notes", ""),
+        )
+        db.session.commit()
+        flash(f"Declined proposed change for {req.event_key} ({req.channel}).", "info")
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("admin.templates_list"))
+
+
+@admin_bp.route("/templates/revert", methods=["POST"])
+@login_required
+@role_required("admin")
+@protected_capability_required
+def templates_revert_default():
+    event_key = request.form.get("event_key", "").strip()
+    channel = request.form.get("channel", "").strip()
+    try:
+        template_service.revert_template_to_platform_default(g.organization_id, event_key, channel)
+        db.session.commit()
+        flash(f"Reverted {event_key} ({channel}) to Platform Default (saved versions preserved).", "info")
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("admin.templates_list"))
 
 
 @admin_bp.route("/templates/preview", methods=["POST"])
@@ -185,20 +291,61 @@ def templates_meta_sync(id):
 @protected_capability_required
 def policies_manage():
     if request.method == "POST":
-        policy_type = request.form.get("policy_type", "").strip()
-        title = request.form.get("title", "").strip()
-        body = request.form.get("body", "").strip()
+        action = (request.form.get("action") or "publish").strip().lower()
         try:
+            if action == "restore":
+                ver_id = uuid.UUID((request.form.get("version_id") or "").strip())
+                pol = policy_service.restore_policy_version(g.organization_id, ver_id)
+                audit = AuditLog.record(
+                    actor_id=current_user.id,
+                    action="policy.restore",
+                    target_type="policy",
+                    target_id=0,
+                    details=json.dumps({"policy_type": pol.policy_type, "version": pol.version}),
+                )
+                db.session.add(audit)
+                db.session.commit()
+                flash(f"Restored {pol.policy_type} policy as new saved version v{pol.version}.", "success")
+                return redirect(url_for("admin.policies_manage"))
+            if action == "revert_default":
+                policy_type = request.form.get("policy_type", "").strip()
+                policy_service.revert_to_platform_default(g.organization_id, policy_type)
+                audit = AuditLog.record(
+                    actor_id=current_user.id,
+                    action="policy.revert_default",
+                    target_type="policy",
+                    target_id=0,
+                    details=json.dumps({"policy_type": policy_type}),
+                )
+                db.session.add(audit)
+                db.session.commit()
+                flash(
+                    f"Reverted {policy_type} to Platform Default (all previous agency versions remain saved).",
+                    "info",
+                )
+                return redirect(url_for("admin.policies_manage"))
+
+            policy_type = request.form.get("policy_type", "").strip()
+            title = request.form.get("title", "").strip()
+            body = request.form.get("body", "").strip()
             pol = policy_service.publish_policy(
                 org_id=g.organization_id,
                 policy_type=policy_type,
                 title=title,
                 body=body,
             )
+            audit = AuditLog.record(
+                actor_id=current_user.id,
+                action="policy.publish",
+                target_type="policy",
+                target_id=0,
+                details=json.dumps({"policy_type": pol.policy_type, "version": pol.version}),
+            )
+            db.session.add(audit)
             db.session.commit()
             flash(f"Published {pol.policy_type} policy v{pol.version}.", "success")
             return redirect(url_for("admin.policies_manage"))
-        except ValueError as exc:
+        except (ValueError, TypeError) as exc:
             db.session.rollback()
             flash(str(exc), "danger")
 

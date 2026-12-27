@@ -9,7 +9,8 @@
         <h1 class="h3 mb-4">{{ title }}</h1>
         <hr class="mb-4">
 
-        {% set content_text = current_org.legal_terms_text if kind == 'terms' else current_org.legal_privacy_text %}
+        {% set legacy_text = current_org.legal_terms_text if kind == 'terms' else current_org.legal_privacy_text %}
+        {% set content_text = legacy_text if (legacy_text and legacy_text.strip()) else (policy.body if policy is defined and policy else '') %}
         {% if content_text and content_text.strip() %}
           <div class="legal-body text-secondary" style="white-space: pre-line; line-height: 1.7;">
             {{ content_text }}
@@ -21,8 +22,11 @@
           </div>
         {% endif %}
 
-        <div class="mt-4 pt-3 border-top text-muted small">
-          Last updated: {{ current_org.name if current_org and current_org.name else 'TMA Platform' }}
+        <div class="mt-4 pt-3 border-top text-muted small d-flex justify-content-between flex-wrap gap-2">
+          <span>{{ current_org.name if current_org and current_org.name else 'TMA Platform' }}</span>
+          {% if policy is defined and policy %}
+            <span>Version v{{ policy.version }}</span>
+          {% endif %}
         </div>
       </div>
     </div>

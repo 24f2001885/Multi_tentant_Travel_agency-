@@ -8,9 +8,10 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import os
 from typing import Any, Dict, List, Optional
+import uuid
 
 from app.extensions import db
-from app.models.billing import PlatformSetting, SubscriptionPlanConfig
+from app.models.billing import PlatformSetting, SubscriptionPlanConfig, TenantPlatformSetting
 
 
 DEFAULT_PLATFORM_SETTINGS: List[Dict[str, str]] = [
@@ -174,7 +175,34 @@ def list_platform_settings() -> List[PlatformSetting]:
     return PlatformSetting.query.order_by(PlatformSetting.key.asc()).all()
 
 
-def get_setting_str(key: str, default: str = "") -> str:
+def get_tenant_override_str(org_id: Optional[uuid.UUID], key: str) -> Optional[str]:
+    """Returns non-empty per-tenant override string if configured for org_id."""
+    if org_id is None:
+        return None
+    from flask import g, has_app_context
+    from app.tenancy.scoping import tenant_context
+
+    def _lookup() -> Optional[str]:
+        row = TenantPlatformSetting.query.filter_by(organization_id=org_id, key=key).first()
+        if row is not None:
+            clean = str(row.value or "").strip()
+            if clean != "":
+                return clean
+        return None
+
+    try:
+        if has_app_context() and g.get("organization_id") is None and not g.get("_tenant_bypass", False):
+            with tenant_context(org_id):
+                return _lookup()
+        return _lookup()
+    except Exception:
+        return None
+
+
+def get_setting_str(key: str, default: str = "", *, org_id: Optional[uuid.UUID] = None) -> str:
+    override = get_tenant_override_str(org_id, key)
+    if override is not None:
+        return override
     try:
         row = PlatformSetting.query.filter_by(key=key).first()
         if row is not None:
@@ -187,8 +215,13 @@ def get_setting_str(key: str, default: str = "") -> str:
     return default
 
 
-def get_setting_decimal(key: str, default: Decimal = Decimal("0.00")) -> Decimal:
-    raw = get_setting_str(key, "").strip()
+def get_setting_decimal(
+    key: str,
+    default: Decimal = Decimal("0.00"),
+    *,
+    org_id: Optional[uuid.UUID] = None,
+) -> Decimal:
+    raw = get_setting_str(key, "", org_id=org_id).strip()
     if not raw:
         return default
     try:
@@ -197,14 +230,90 @@ def get_setting_decimal(key: str, default: Decimal = Decimal("0.00")) -> Decimal
         return default
 
 
-def get_setting_int(key: str, default: int = 0) -> int:
-    raw = get_setting_str(key, "").strip()
+def get_setting_int(key: str, default: int = 0, *, org_id: Optional[uuid.UUID] = None) -> int:
+    raw = get_setting_str(key, "", org_id=org_id).strip()
     if not raw:
         return default
     try:
         return int(Decimal(raw))
     except (InvalidOperation, ValueError):
         return default
+
+
+def list_effective_settings_for_org(org_id: uuid.UUID) -> List[Dict[str, Any]]:
+    """Returns all DB-driven platform parameters paired with their global default and per-tenant override."""
+    global_rows = list_platform_settings()
+    try:
+        override_rows = TenantPlatformSetting.query.filter_by(organization_id=org_id).all()
+        override_map = {r.key: str(r.value or "").strip() for r in override_rows}
+    except Exception:
+        override_map = {}
+
+    result: List[Dict[str, Any]] = []
+    for item in global_rows:
+        override_val = override_map.get(item.key, "")
+        global_val = str(item.value or "").strip()
+        effective_val = override_val if override_val != "" else global_val
+        result.append(
+            {
+                "key": item.key,
+                "value_type": item.value_type,
+                "description": item.description,
+                "global_value": global_val,
+                "override_value": override_val,
+                "effective_value": effective_val,
+                "is_overridden": override_val != "",
+            }
+        )
+    return result
+
+
+def set_tenant_setting_override(org_id: uuid.UUID, key: str, value: Optional[str]) -> Optional[TenantPlatformSetting]:
+    """Sets or clears (when blank) a per-tenant override for a platform setting key."""
+    ensure_default_platform_settings()
+    base = PlatformSetting.query.filter_by(key=key).first()
+    if base is None:
+        raise ValueError(f"Unknown platform setting key '{key}'.")
+
+    clean_val = str(value if value is not None else "").strip()
+    existing = TenantPlatformSetting.query.filter_by(organization_id=org_id, key=key).first()
+
+    if clean_val == "":
+        if existing is not None:
+            db.session.delete(existing)
+            db.session.flush()
+        return None
+
+    if base.value_type == "decimal":
+        val_dec = Decimal(clean_val)
+        if val_dec < Decimal("0"):
+            raise ValueError(f"Tenant override '{key}' cannot be negative.")
+        if key in (
+            "razorpay_commission_percent",
+            "monitoring_commission_rate_pct",
+            "booking_gst_rate_percent",
+            "platform_gst_rate_pct",
+        ) and val_dec > Decimal("100"):
+            raise ValueError(f"Tenant override '{key}' cannot exceed 100%.")
+    elif base.value_type == "int":
+        val_int = int(clean_val)
+        if val_int < 0:
+            raise ValueError(f"Tenant override '{key}' cannot be negative.")
+        if key == "default_payment_due_day" and not (1 <= val_int <= 28):
+            raise ValueError("default_payment_due_day override must be between 1 and 28.")
+
+    if existing is None:
+        existing = TenantPlatformSetting(
+            organization_id=org_id,
+            key=key[:80],
+            value=clean_val[:255],
+        )
+        db.session.add(existing)
+    else:
+        existing.value = clean_val[:255]
+        existing.updated_at = datetime.now(timezone.utc)
+    db.session.flush()
+    return existing
 
 
 def set_platform_setting(
@@ -230,6 +339,13 @@ def set_platform_setting(
             val_dec = Decimal(clean_val)
             if val_dec < Decimal("0"):
                 raise ValueError(f"Setting '{key}' cannot be negative.")
+            if key in (
+                "razorpay_commission_percent",
+                "monitoring_commission_rate_pct",
+                "booking_gst_rate_percent",
+                "platform_gst_rate_pct",
+            ) and val_dec > Decimal("100"):
+                raise ValueError(f"Setting '{key}' cannot exceed 100%.")
         elif row.value_type == "int" and clean_val != "":
             val_int = int(clean_val)
             if val_int < 0:
@@ -326,9 +442,118 @@ def update_plan_config(
     return row
 
 
-def get_env_or_db_decimal_str(env_key: str, db_key: str, default: str = "") -> str:
+def get_env_or_db_decimal_str(
+    env_key: str,
+    db_key: str,
+    default: str = "",
+    *,
+    org_id: Optional[uuid.UUID] = None,
+) -> str:
+    tenant_override = get_tenant_override_str(org_id, db_key)
+    if tenant_override is not None:
+        return tenant_override
     env_val = os.environ.get(env_key, "").strip()
     if env_val:
         return env_val
     db_val = get_setting_str(db_key, "").strip()
     return db_val or default
+
+
+def get_effective_commission_rates(org_id: Optional[uuid.UUID] = None) -> Dict[str, Any]:
+    """Returns effective Route-split and telemetry commission % for a tenant (or global default)."""
+    route_override = get_tenant_override_str(org_id, "razorpay_commission_percent")
+    mon_override = get_tenant_override_str(org_id, "monitoring_commission_rate_pct")
+    route_effective = get_env_or_db_decimal_str(
+        "RAZORPAY_PLATFORM_COMMISSION_PERCENT",
+        "razorpay_commission_percent",
+        "",
+        org_id=org_id,
+    )
+    mon_effective = get_env_or_db_decimal_str(
+        "RAZORPAY_PLATFORM_COMMISSION_PERCENT",
+        "monitoring_commission_rate_pct",
+        "5.00",
+        org_id=org_id,
+    )
+    if route_override is not None and mon_override is None:
+        mon_effective = route_override
+    return {
+        "route_override_value": route_override or "",
+        "monitoring_override_value": mon_override or "",
+        "route_effective_pct": route_effective,
+        "monitoring_effective_pct": mon_effective,
+        "route_is_overridden": route_override is not None,
+        "monitoring_is_overridden": mon_override is not None,
+    }
+
+
+def apply_subscription_tier_to_tenants(
+    tier_key: str,
+    *,
+    org_ids: Optional[List[uuid.UUID]] = None,
+    apply_to_all: bool = False,
+    matching_only: bool = False,
+    monthly_rent: Optional[Decimal] = None,
+    monthly_quota_units: Optional[int] = None,
+    sync_billing: bool = True,
+) -> List[Any]:
+    """
+    Updates subscription tier (and optionally billing rent/quota) for one, a selected few,
+    matching-tier, or all organizations cleanly.
+    """
+    from app.models.organization import Organization
+    from app.services import billing_service, tenant_features_service
+
+    clean_tier = (tier_key or "").strip().lower()
+    plans = get_plan_config_map()
+    if clean_tier not in plans:
+        raise ValueError(f"Unknown subscription tier '{tier_key}'.")
+
+    if apply_to_all:
+        targets = Organization.query.order_by(Organization.name.asc()).all()
+    elif matching_only:
+        targets = (
+            Organization.query.filter_by(subscription_tier=clean_tier)
+            .order_by(Organization.name.asc())
+            .all()
+        )
+    else:
+        ids = list(dict.fromkeys(org_ids or []))
+        if not ids:
+            raise ValueError("Select at least one tenant, or choose All Tenants.")
+        targets = (
+            Organization.query.filter(Organization.id.in_(ids))
+            .order_by(Organization.name.asc())
+            .all()
+        )
+
+    plan_spec = plans[clean_tier]
+    target_rent = (
+        Decimal(str(monthly_rent)).quantize(Decimal("0.01"))
+        if monthly_rent is not None
+        else Decimal(str(plan_spec["monthly_rent"])).quantize(Decimal("0.01"))
+    )
+    if target_rent < Decimal("0"):
+        raise ValueError("Monthly rent cannot be negative.")
+
+    target_quota = (
+        max(0, int(monthly_quota_units))
+        if monthly_quota_units is not None
+        else int(plan_spec["default_monthly_quota_units"])
+    )
+
+    updated: List[Organization] = []
+    for org in targets:
+        if not matching_only:
+            org.subscription_tier = clean_tier
+            org.features = tenant_features_service.get_tier_features(clean_tier)
+            db.session.add(org)
+        if sync_billing:
+            acct = billing_service.get_or_create_billing_account(org.id)
+            acct.monthly_rent = target_rent
+            acct.monthly_quota_units = target_quota
+            db.session.add(acct)
+        updated.append(org)
+
+    db.session.flush()
+    return updated

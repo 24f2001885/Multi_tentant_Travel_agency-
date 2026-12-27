@@ -278,14 +278,24 @@ def call_request_submit():
 
 @public_bp.route("/terms")
 def terms():
-    """Renders the tenant's legal terms."""
-    return render_template("trekker/legal.html", kind="terms", title="Terms & Conditions")
+    """Renders the tenant's legal terms (versioned Policy with legacy text fallback)."""
+    from flask import g
+    from app.services import policy_service
+
+    org_id = g.organization.id if getattr(g, "organization", None) else None
+    policy = policy_service.resolve_policy(org_id, "terms")
+    return render_template("trekker/legal.html", kind="terms", title=policy.title or "Terms & Conditions", policy=policy)
 
 
 @public_bp.route("/privacy")
 def privacy():
-    """Renders the tenant's privacy policy."""
-    return render_template("trekker/legal.html", kind="privacy", title="Privacy Policy")
+    """Renders the tenant's privacy policy (versioned Policy with legacy text fallback)."""
+    from flask import g
+    from app.services import policy_service
+
+    org_id = g.organization.id if getattr(g, "organization", None) else None
+    policy = policy_service.resolve_policy(org_id, "privacy")
+    return render_template("trekker/legal.html", kind="privacy", title=policy.title or "Privacy Policy", policy=policy)
 
 
 @public_bp.route("/unsubscribe/<token>", methods=["GET", "POST"])

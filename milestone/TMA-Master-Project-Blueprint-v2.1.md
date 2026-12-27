@@ -1,7 +1,7 @@
 # MASTER PROJECT BLUEPRINT v2.1: TMA Platform — Multi-Tenant Trekking Management SaaS
-### Docker + Git Milestone Workflow (P7–P23)
+### Docker + Git Milestone Workflow (P7–P27)
 
-*Companion to UI/UX Design Plan v2.1, Project Definition Report v2.1, and Technical Design Report v2.1. Supersedes Master Project Blueprint v2 (`TMA-Master-Project-Blueprint-v2.md`). Tracks the delivered P7–P14 + v2.1 baseline and maps the upcoming P15–P23 phases with dependencies, directory targets, and seed-script workflow.*
+*Companion to UI/UX Design Plan v2.1, Project Definition Report v2.1, and Technical Design Report v2.1. Supersedes Master Project Blueprint v2 (`TMA-Master-Project-Blueprint-v2.md`). Tracks the delivered P7–P27 architecture, repository layout, CI/DevTools workflow, and seed-script deliverables.*
 
 ---
 
@@ -17,7 +17,7 @@
 
 ## 1. Unified Directory Structure
 
-Target end-state repository layout covering `[P0-P6]`, `[P7-P14]`, `[v2.1]` (delivered), and `[P15]`–`[P23]` (upcoming):
+Target repository layout covering `[P0-P6]`, `[P7-P14]`, `[v2.1]`, `[P15]`–`[P23]`, and `[P24]`–`[P27]`:
 
 ```
 mad1/
@@ -25,12 +25,15 @@ mad1/
 │   ├── __init__.py                         # create_app(): tenancy, telemetry, theme_loader, CLI commands, scheduler
 │   ├── extensions.py                       # db, migrate, login_manager, mail, csrf, scheduler, limiter, HashidConverter
 │   │
-│   ├── platform/                           # [P8]/[P13]/[v2.1]/[P15-P22] Platform Admin control plane
+│   ├── platform/                           # [P8]/[P13]/[v2.1]/[P15-P27] Platform Admin control plane
 │   │   ├── __init__.py                     # platform_bp + platform_root_bp
 │   │   ├── auth.py
 │   │   ├── forms.py
-│   │   └── routes.py                       # orgs, subscriptions, sender_identities [P16], templates/policies [P17],
-│   │                                       # messages [P18], billing/pricing [P19], itinerary_templates [P20], ads [P22], monitoring/backups
+│   │   └── routes.py                       # orgs, subscriptions, sender_identities [P16 + direct create],
+│   │                                       # templates/requests [P17/P25], policies [P17], messages [P18 + filter],
+│   │                                       # billing/invoices/plans/settings [P19/P23+/P26],
+│   │                                       # itinerary_templates gallery/custom PDF [P20/P24],
+│   │                                       # agency contracts & connect discussions [P27], monitoring/backups
 │   │
 │   ├── tenancy/                            # [P7]/[v2.1]
 │   │   ├── __init__.py
@@ -49,7 +52,7 @@ mad1/
 │   ├── admin/                              # Tenant Admin blueprint
 │   │   ├── __init__.py
 │   │   ├── forms.py
-│   │   ├── routes.py                       # dashboard, treks, departures [P20], staff, users, bookings, payments, reports, audit, backups
+│   │   ├── routes.py                       # dashboard, treks, staff, users, bookings, payments, reports, audit, backups
 │   │   ├── roles_routes.py                 # [P8]/[P15] grouped readable roles + plain-English summary
 │   │   ├── refund_policy_routes.py         # [P9]/[v2.1]
 │   │   ├── manual_booking_routes.py        # [P9]/[v2.1]
@@ -57,10 +60,11 @@ mad1/
 │   │   ├── campaigns_routes.py             # [P11]/[v2.1]/[P17]/[P18] approved WhatsApp templates, SavedTestRecipient
 │   │   ├── call_requests_routes.py         # [P7]
 │   │   ├── sender_identity_routes.py       # [P16] request & default-per-category selection
-│   │   ├── templates_policies_routes.py    # [P17] sandboxed message templates & versioned policies
+│   │   ├── template_policy_routes.py       # [P17]/[P25] template change requests + versioned policies
 │   │   ├── messages_routes.py              # [P18] Messages Sent ledger + single/bulk retry
-│   │   ├── billing_api_routes.py           # [P19] usage statements, quotas, tenant API keys
-│   │   ├── itinerary_templates_routes.py   # [P20] template picker, Razorpay purchase, custom requests
+│   │   ├── billing_routes.py               # [P19]/[P23+] usage statements, platform invoice PDFs, tenant API keys
+│   │   ├── platform_connect_routes.py      # [P27] Agency <-> Platform Contract acceptance, PDF & issue connect hub
+│   │   ├── departures_templates_routes.py  # [P20]/[P24] departures, view gallery previews, purchase, custom PDF briefs
 │   │   ├── branding_routes.py              # [P21] BrandAsset uploads, per-use mapping, PDF watermarks
 │   │   └── ads_routes.py                   # [P22] sponsored trek & ad slot controls
 │   │
@@ -92,32 +96,43 @@ mad1/
 │   │   ├── rbac_service.py                 # [P8]/[P15] readable catalog (label, group, description)
 │   │   ├── refund_service.py, review_service.py, tenancy_service.py, tenant_features_service.py
 │   │   ├── ticket_service.py, trek_service.py, waitlist_service.py
-│   │   ├── sender_identity_service.py      # [P16] Fernet encrypted creds, OTP/SPF/DKIM/WABA checks, strict lookup
-│   │   ├── template_service.py             # [P17] SandboxedEnvironment rendering, Meta template sync, starter defaults
+│   │   ├── sender_identity_service.py      # [P16] Fernet encrypted creds, platform direct create, strict lookup
+│   │   ├── template_service.py             # [P17]/[P25] SandboxedEnvironment, Meta template sync, template requests
 │   │   ├── policy_service.py               # [P17] Policy & PolicyAcceptance resolution
 │   │   ├── message_log_service.py          # [P18] ledger queries, idempotent backoff retries, dead-letter
-│   │   ├── billing_service.py              # [P19] UsageEvent, DailyUsageRollup, BillingAccount, quotas, API keys
-│   │   ├── itinerary_template_service.py   # [P20] curated library, deep-copy apply, TemplatePurchase, custom requests
+│   │   ├── billing_service.py              # [P19]/[P23+] UsageEvent, rollups, quotas, invoices, autopay, API keys
+│   │   ├── platform_config_service.py      # [P26] DB-driven PlatformSetting & SubscriptionPlanConfig resolver
+│   │   ├── contract_connect_service.py     # [P27] AgencyContract lifecycle, billing sync, PDF, & discussion threads
+│   │   ├── itinerary_template_service.py   # [P20]/[P24] curated library, view previews, archive, sample PDF briefs
 │   │   ├── branding_service.py             # [P21] BrandAsset, SVG sanitization, async WeasyPrint PDF jobs
 │   │   └── ad_service.py                   # [P22] AdSlot resolution (house, sponsored, network)
 │   │
 │   ├── models/                             # SQLAlchemy 2 models
 │   │   ├── ... (all v2.1 delivered models)
 │   │   ├── tenant_sender_identity.py       # [P16]
-│   │   ├── message_template.py             # [P17]
-│   │   ├── policy.py, policy_acceptance.py # [P17]
-│   │   ├── message_log.py                  # [P18]
-│   │   ├── saved_test_recipient.py         # [P18]
-│   │   ├── channel_pricing.py, tenant_billing_account.py, usage_event.py, daily_usage_rollup.py, tenant_api_key.py  # [P19]
-│   │   ├── trek_departure.py, itinerary_template.py, template_purchase.py, custom_template_request.py  # [P20]
-│   │   ├── brand_asset.py, pdf_render_job.py # [P21]
-│   │   └── ad_slot.py                      # [P22]
+│   │   ├── message_template.py             # [P17] MessageTemplate + [P25] MessageTemplateRequest
+│   │   ├── policy.py                       # [P17] Policy & PolicyAcceptance
+│   │   ├── message_log.py                  # [P18] MessageLog + SavedTestRecipient
+│   │   ├── billing.py                      # [P19]/[P23+]/[P26] ChannelPricing, TenantBillingAccount, UsageEvent,
+│   │   │                                   # DailyUsageRollup, TenantApiKey, PlatformTenantInvoice,
+│   │   │                                   # PlatformBillingTransaction, PlatformSetting, SubscriptionPlanConfig
+│   │   ├── trek_departure.py               # [P20]
+│   │   ├── itinerary_template.py           # [P20]/[P24] ItineraryTemplate, TemplatePurchase, CustomTemplateRequest
+│   │   ├── brand_asset.py                  # [P21] BrandAsset, TenantBrandConfig, PdfRenderJob
+│   │   ├── ad_slot.py                      # [P22]
+│   │   └── agency_platform.py              # [P27] AgencyContract, AgencyDiscussionThread, AgencyDiscussionMessage
 │   │
 │   ├── templates/                          # shared/, themes/{glacier_obsidian,modern_alpine}/, auth/, platform/,
-│   │                                       # admin/, staff/, trekker/, tickets/, errors/, email/, ads/ [P22]
+│   │                                       # admin/ (incl. platform_connect.html [P27]), staff/, trekker/, tickets/,
+│   │                                       # errors/, email/ (incl. agency_contract_pdf.html [P27])
 │   └── static/                             # css/, js/, img/, uploads/{campaigns,profile_pics,treks,brand_assets}
 │
-├── migrations/versions/                    # Baseline -> v2.1 -> P15..P22 Alembic migrations
+├── migrations/versions/                    # Baseline -> v2.1 -> P15..P27 (`t3u4v5w6x7y8`) Alembic migrations
+├── docs/DEV_TOOLS_GUIDE.md                 # [P26] Make & PowerShell developer tooling guide
+├── scripts/
+│   ├── generate_commit_msg.py              # [P26] Conventional commit draft helper
+│   └── merge_prod_env.py                   # [P26] Deploy workflow env merger
+├── Makefile / dev.ps1 / pyproject.toml / .pre-commit-config.yaml / .sqlfluff  # [P26] Offline lint/test/hooks
 ├── tests/
 │   ├── unit/
 │   ├── integration/
@@ -145,9 +160,35 @@ mad1/
 
 ---
 
-## 3. Milestone → Feature → Commit Map (P7–P23)
+## 3. Milestone → Feature → Commit Map (P7–P27)
 
-- **P7–P14 & v2.1 Delivered Baseline:** *Completed in `master`.*
+- **P7–P23 Roadmap Baseline:** *Completed and merged into `master` (`a87207e` + migration `16d5fa9`).*
+
+### **P23+ & Direct Sender Creation — Platform Billing Invoices, Autopay & Sender Provisioning**
+*Commits: `cab9512`, `3c2db2f` | Migration: `p9q0r1s2t3u4`*
+- Direct Platform Admin creation of `TenantSenderIdentity` records with encrypted provider tokens and immediate verification on `/platform/sender-identities`.
+- `PlatformTenantInvoice`, `PlatformBillingTransaction`, monthly rent / feature add-ons / Autopay mandate / due-day controls across `/platform/billing` and `/platform/organizations/<id>#tenant-billing`, plus owner email PDF delivery and Tenant Admin read-only invoice PDF downloads (`/admin/billing`).
+
+### **P24 — Itinerary View Gallery, Marketplace Pricing & Custom Agency Sample PDF Upload**
+*Commit: `03b1996` | Migration: `q0r1s2t3u4v5`*
+- Live UI & PDF view gallery (`/platform|admin/itinerary-templates/views/<style>/preview` across `accordion`, `timeline`, `magazine`, `pdf_brochure`).
+- Platform marketplace create/update/price/archive/remove (`layout_style`, `style_notes`, `is_archived`), plus agency sample reference PDF upload (`reference_pdf_path`) on `CustomTemplateRequest`.
+
+### **P25 — Platform-Governed Message Template Requests & Cross-Tenant Ledger Filters**
+*Commits: `ae08a44`, `824d726`, `f4f9500` | Migration: `r1s2t3u4v5w6`*
+- Added `MessageTemplateRequest` workflow: tenants submit custom/event template requests approved/rejected by Platform Admin (`/platform/templates/requests/...`), while direct tenant Meta submission/sync aborts `403`.
+- Added organization & channel filter controls on `/platform/messages`.
+
+### **P26 — DB-Driven Platform Configuration, Offline DevTools & Hardened CI/CD**
+*Commits: `9843b28`, `f19bbb4`, `02dba69`, `f4fe5c9`, `97e099b` | Migration: `s2t3u4v5w6x7`*
+- Added `PlatformSetting`, `SubscriptionPlanConfig`, and `platform_config_service.py` so tier rents, quotas, GST rates, commissions, due days, and upload size limits are DB-driven.
+- Added `Makefile`, `dev.ps1`, `docs/DEV_TOOLS_GUIDE.md`, `.pre-commit-config.yaml`, `pyproject.toml` (`ruff` + `djlint`), `.sqlfluff`, `scripts/generate_commit_msg.py`, `scripts/merge_prod_env.py`, and serialized `deploy.yml` concurrency group.
+
+### **P27 — Platform ↔ Agency Commercial Contracts & Two-Way Issue Connect**
+*Migration: `t3u4v5w6x7y8`*
+- Added `AgencyContract`, `AgencyDiscussionThread`, and `AgencyDiscussionMessage` (`TenantScopedMixin`) + `contract_connect_service.py` + `email/agency_contract_pdf.html`.
+- Added `#agency-contract` (draft/send/activate & billing sync/terminate + PDF) and `#agency-connect` (categorized discussions linked to contracts/invoices + platform-only internal notes) on `/platform/organizations/<id>`.
+- Added `/admin/platform-connect` (`platform_connect_routes.py`) + sidebar & `/admin/billing` cross-links for agency electronic contract sign-off, Contract PDF download, billing alignment view, and two-way platform discussions; extended `seed_recruiter_demo()`.
 
 ### **P15 — Hygiene, Forced Password Reset & Readable Capabilities**
 *Branch: `phase/P15-hygiene-readable-rbac`* | *Depends on: v2.1 Baseline*
@@ -218,3 +259,8 @@ mad1/
 | P21 | Branding, Watermarks & PDF Polish | P20 | SVG XSS or synchronous WeasyPrint OOM on 1 GB EC2 |
 | P22 | Front Page Photo Strip & Ad Slots | P21 | Layout shift (CLS), missing reduced-motion, or AdSense policy violation |
 | P23 | Security Swarm & Nightly CI Gate | P15–P22 | Misconfigured swarm hitting non-staging hosts or noisy false positives |
+| P23+ | Platform Invoices, Rent/Autopay & Direct Sender Creation | P16, P19 | Out-of-sync invoice/autopay ledger or unencrypted platform-created creds |
+| P24 | Itinerary View Gallery & Custom Sample PDF Upload | P20 | Unsafe uploaded sample PDFs or archived templates remaining selectable |
+| P25 | Governed Message Template Requests & Ledger Filters | P17, P18 | Bypassing platform review for Meta WhatsApp templates |
+| P26 | DB-Driven Platform Config, DevTools & CI/CD Hardening | P19, P23 | Missing baseline DB rows breaking default tax/commission lookups |
+| P27 | Agency Contracts, Billing Alignment & Two-Way Connect | P23+, P26 | Draft contract PDF / internal operator note leakage across tenant planes |

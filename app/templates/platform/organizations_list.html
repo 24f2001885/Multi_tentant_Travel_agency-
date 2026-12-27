@@ -51,11 +51,25 @@
                 {% endif %}
               </td>
               <td>
-                {% if row.organization.razorpay_route_account_id %}
-                  <span class="badge bg-success-subtle text-success border border-success-subtle badge-status">Linked</span>
-                {% else %}
-                  <span class="badge bg-warning-subtle text-warning border border-warning-subtle badge-status">Pending (P9)</span>
-                {% endif %}
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                  {% if row.organization.razorpay_route_account_id %}
+                    <span class="badge bg-success-subtle text-success border border-success-subtle badge-status">Linked</span>
+                    <code class="small text-muted">{{ row.organization.razorpay_route_account_id }}</code>
+                  {% else %}
+                    <span class="badge bg-warning-subtle text-warning border border-warning-subtle badge-status">Unlinked</span>
+                  {% endif %}
+                  <button class="btn btn-sm btn-link p-0 text-decoration-none small" type="button" data-bs-toggle="collapse" data-bs-target="#routeEdit_{{ row.organization.id }}" aria-expanded="false">
+                    <i class="bi bi-pencil-square"></i> {{ 'Edit' if row.organization.razorpay_route_account_id else 'Link' }}
+                  </button>
+                </div>
+                <div class="collapse mt-2" id="routeEdit_{{ row.organization.id }}">
+                  <form action="{{ url_for('platform.organization_update_payout', id=row.organization.id) }}" method="POST" class="d-flex gap-1 align-items-center">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <input type="hidden" name="next" value="organizations"/>
+                    <input type="text" name="razorpay_route_account_id" value="{{ row.organization.razorpay_route_account_id or '' }}" class="form-control form-control-sm" style="min-width: 170px;" placeholder="acc_N1234567890ABC">
+                    <button type="submit" class="btn btn-sm btn-primary">Save</button>
+                  </form>
+                </div>
               </td>
               <td>{{ row.users_count }}</td>
               <td>{{ row.bookings_count }}</td>

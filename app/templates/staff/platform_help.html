@@ -1,0 +1,141 @@
+{% extends "shared/base.html" %}
+{% block title %}Platform Helpdesk — Staff Portal{% endblock %}
+{% block shell %}{% include "shared/sidebar_staff.html" %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+    <div>
+      <h1 class="h3 fw-bold mb-1"><i class="bi bi-life-preserver me-2 text-success"></i>Platform Helpdesk &amp; Issue Support</h1>
+      <p class="text-muted mb-0">
+        Raise operational, booking-flow, or technical questions directly to the <strong>TMA Platform Team</strong>. Your <strong>Agency Admin</strong> also sees all threads here for full transparency.
+      </p>
+    </div>
+    <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">
+      {{ open_count }} Active Thread{{ '' if open_count == 1 else 's' }}
+    </span>
+  </div>
+
+  <!-- Ask Platform Form -->
+  <div class="card shadow-sm mb-4 border-success-subtle">
+    <div class="card-header bg-white fw-bold">Ask Platform Team to Resolve a Problem</div>
+    <div class="card-body">
+      <form method="POST" action="{{ url_for('staff.create_platform_help_thread') }}" class="row g-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <div class="col-md-5">
+          <label class="form-label small fw-semibold">Problem / Subject</label>
+          <input type="text" name="subject" class="form-control form-control-sm" placeholder="e.g. Trekker GST invoice download not working / Sender OTP delay" required>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small fw-semibold">Category</label>
+          <select name="category" class="form-select form-select-sm">
+            {% for cat_k, cat_label in staff_category_labels.items() %}
+              <option value="{{ cat_k }}">{{ cat_label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold">Priority</label>
+          <select name="priority" class="form-select form-select-sm">
+            <option value="low">Low</option>
+            <option value="normal" selected>Normal</option>
+            <option value="high">High</option>
+            <option value="urgent">Urgent</option>
+          </select>
+        </div>
+        <div class="col-md-10">
+          <label class="form-label small fw-semibold">Details / Steps to Reproduce</label>
+          <textarea name="message" rows="2" class="form-control form-control-sm" placeholder="Describe the issue clearly (trek name, booking ID, screenshot context, or what needs fixing)..." required></textarea>
+        </div>
+        <div class="col-md-2 d-flex align-items-end">
+          <button type="submit" class="btn btn-sm btn-success w-100">Send to Platform</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Filter & Threads -->
+  <div class="card shadow-sm">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <h6 class="mb-0 fw-bold">Staff &amp; Operational Issues ({{ threads|length }})</h6>
+      <div class="btn-group btn-group-sm" role="group">
+        <a href="{{ url_for('staff.platform_help') }}" class="btn {{ 'btn-dark' if not status_filter else 'btn-outline-secondary' }}">All</a>
+        <a href="{{ url_for('staff.platform_help', status='awaiting_platform') }}" class="btn {{ 'btn-dark' if status_filter == 'awaiting_platform' else 'btn-outline-secondary' }}">Awaiting Platform</a>
+        <a href="{{ url_for('staff.platform_help', status='awaiting_agency') }}" class="btn {{ 'btn-dark' if status_filter == 'awaiting_agency' else 'btn-outline-secondary' }}">Platform Replied</a>
+        <a href="{{ url_for('staff.platform_help', status='resolved') }}" class="btn {{ 'btn-dark' if status_filter == 'resolved' else 'btn-outline-secondary' }}">Resolved</a>
+      </div>
+    </div>
+    <div class="card-body">
+      {% if threads %}
+        <div class="d-flex flex-column gap-3">
+          {% for th in threads %}
+            <div class="border rounded p-3">
+              <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 pb-2 border-bottom">
+                <div>
+                  <div class="fw-bold">
+                    <code>{{ th.thread_number }}</code> &mdash; {{ th.subject }}
+                  </div>
+                  <div class="small text-muted d-flex flex-wrap gap-2 mt-1">
+                    <span class="badge bg-light text-dark border">{{ thread_category_labels.get(th.category, th.category) }}</span>
+                    <span class="badge bg-{{ 'danger' if th.priority in ('high', 'urgent') else 'secondary' }}">{{ th.priority|upper }}</span>
+                    <span class="badge bg-{{ 'success' if th.status in ('resolved', 'closed') else ('warning text-dark' if th.status == 'awaiting_agency' else 'primary') }}">
+                      {{ thread_status_labels.get(th.status, th.status) }}
+                    </span>
+                    <span class="badge bg-success-subtle text-success border border-success-subtle">
+                      Opened by {{ th.opened_by_name }} ({{ 'Staff' if th.opened_by_role == 'staff' else ('Platform' if th.opened_by_role == 'platform_admin' else 'Agency Admin') }})
+                    </span>
+                  </div>
+                </div>
+                {% if th.status not in ('resolved', 'closed') %}
+                  <form method="POST" action="{{ url_for('staff.update_platform_help_status', thread_id=th.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <input type="hidden" name="status" value="resolved"/>
+                    <button type="submit" class="btn btn-sm btn-outline-success">Mark Resolved</button>
+                  </form>
+                {% else %}
+                  <form method="POST" action="{{ url_for('staff.update_platform_help_status', thread_id=th.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <input type="hidden" name="status" value="open"/>
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">Reopen</button>
+                  </form>
+                {% endif %}
+              </div>
+
+              <div class="my-3 d-flex flex-column gap-2" style="max-height: 260px; overflow-y: auto;">
+                {% for m in th.public_messages() %}
+                  <div class="p-2 rounded small {{ 'bg-success-subtle ms-4' if m.sender_role == 'staff' else ('bg-primary-subtle ms-4' if m.sender_role == 'tenant_admin' else 'bg-light border me-4') }}">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                      <strong>
+                        {{ m.sender_name }}
+                        <span class="text-muted fw-normal">
+                          ({{ 'Staff' if m.sender_role == 'staff' else ('Agency Admin' if m.sender_role == 'tenant_admin' else 'Platform Team') }})
+                        </span>
+                      </strong>
+                      <span class="text-muted" style="font-size: 0.75rem;">{{ m.created_at.strftime('%Y-%m-%d %H:%M UTC') if m.created_at else '' }}</span>
+                    </div>
+                    <div style="white-space: pre-wrap;">{{ m.body }}</div>
+                  </div>
+                {% endfor %}
+              </div>
+
+              <form method="POST" action="{{ url_for('staff.reply_platform_help_thread', thread_id=th.id) }}" class="row g-2">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <div class="col-md-10">
+                  <input type="text" name="body" class="form-control form-control-sm" placeholder="Reply or add more info on {{ th.thread_number }}..." required>
+                </div>
+                <div class="col-md-2 d-grid">
+                  <button type="submit" class="btn btn-sm btn-success">Send Reply</button>
+                </div>
+              </form>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="text-muted text-center py-4 mb-0">
+          No operational issues reported to the Platform Team yet. Use the form above whenever you need help resolving a problem.
+        </p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

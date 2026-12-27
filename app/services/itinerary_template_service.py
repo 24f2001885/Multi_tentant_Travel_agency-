@@ -179,6 +179,15 @@ def list_library_for_org(org_id: uuid.UUID) -> List[Dict[str, Any]]:
         p.template_id
         for p in TemplatePurchase.query.filter_by(organization_id=org_id, status="paid").all()
     }
+    pending_map: Dict[uuid.UUID, TemplatePurchase] = {}
+    for p in (
+        TemplatePurchase.query.filter_by(organization_id=org_id, status="initiated")
+        .order_by(TemplatePurchase.created_at.desc())
+        .all()
+    ):
+        if p.template_id not in pending_map:
+            pending_map[p.template_id] = p
+
     rows: List[Dict[str, Any]] = []
     for tpl in templates:
         owned = (
@@ -186,7 +195,13 @@ def list_library_for_org(org_id: uuid.UUID) -> List[Dict[str, Any]]:
             or (tpl.organization_id == org_id)
             or (tpl.id in paid_ids)
         )
-        rows.append({"template": tpl, "is_unlocked": owned})
+        rows.append(
+            {
+                "template": tpl,
+                "is_unlocked": owned,
+                "pending_purchase": None if owned else pending_map.get(tpl.id),
+            }
+        )
     return rows
 
 
@@ -254,7 +269,28 @@ def apply_template_to_trek(
 
 
 def _create_razorpay_order_stub(amount_paise: int, receipt: str) -> str:
-    """Seam for creating Razorpay order for marketplace purchases."""
+    """Creates a live Razorpay order when credentials are valid, otherwise returns a sandbox order ID."""
+    try:
+        from flask import current_app, has_app_context
+        import razorpay
+
+        if has_app_context():
+            key_id = (current_app.config.get("RAZORPAY_KEY_ID") or "").strip()
+            key_secret = (current_app.config.get("RAZORPAY_KEY_SECRET") or "").strip()
+            is_placeholder = key_id in ("", "rzp_test_placeholder") or key_secret in ("", "secret_placeholder")
+            if key_id and key_secret and not is_placeholder and not current_app.config.get("TESTING"):
+                client = razorpay.Client(auth=(key_id, key_secret))
+                order = client.order.create(
+                    {
+                        "amount": int(amount_paise),
+                        "currency": "INR",
+                        "receipt": f"tpl_{receipt[:30]}",
+                    }
+                )
+                if order and order.get("id"):
+                    return str(order["id"])
+    except Exception:
+        pass
     return f"order_tpl_{uuid.uuid4().hex[:14]}"
 
 
@@ -272,13 +308,24 @@ def initiate_template_purchase(
     if existing_paid:
         return existing_paid
 
-    order_id = _create_razorpay_order_stub(int(Decimal(str(template.price)) * 100), str(template.id))
+    current_price = Decimal(str(template.price)).quantize(Decimal("0.01"))
+    existing_pending = (
+        TemplatePurchase.query.filter_by(
+            organization_id=org_id, template_id=template.id, status="initiated"
+        )
+        .order_by(TemplatePurchase.created_at.desc())
+        .first()
+    )
+    if existing_pending is not None and Decimal(str(existing_pending.amount)).quantize(Decimal("0.01")) == current_price:
+        return existing_pending
+
+    order_id = _create_razorpay_order_stub(int(current_price * 100), str(template.id))
     purchase = TemplatePurchase(
         organization_id=org_id,
         template_id=template.id,
         buyer_user_id=buyer_user_id,
         razorpay_order_id=order_id,
-        amount=Decimal(str(template.price)),
+        amount=current_price,
         status="initiated",
     )
     db.session.add(purchase)
@@ -286,15 +333,46 @@ def initiate_template_purchase(
     return purchase
 
 
-def confirm_template_purchase(order_id: str, payment_id: str, org_id: uuid.UUID) -> TemplatePurchase:
+def confirm_template_purchase(
+    order_id: str,
+    payment_id: str,
+    org_id: uuid.UUID,
+    *,
+    signature: Optional[str] = None,
+) -> TemplatePurchase:
     purchase = TemplatePurchase.query.filter_by(
         razorpay_order_id=order_id,
         organization_id=org_id,
     ).first()
     if purchase is None:
         raise ValueError("Template purchase order not found.")
+    if purchase.status == "paid":
+        return purchase
+
+    clean_pay_id = (payment_id or "").strip()
+    if not clean_pay_id:
+        raise ValueError("Payment confirmation ID is required to unlock this template.")
+
+    # Verify Razorpay signature when live order was used and signature was submitted
+    if not order_id.startswith("order_tpl_") and signature:
+        from flask import current_app, has_app_context
+        import razorpay
+
+        if has_app_context():
+            key_id = (current_app.config.get("RAZORPAY_KEY_ID") or "").strip()
+            key_secret = (current_app.config.get("RAZORPAY_KEY_SECRET") or "").strip()
+            if key_id and key_secret:
+                client = razorpay.Client(auth=(key_id, key_secret))
+                client.utility.verify_payment_signature(
+                    {
+                        "razorpay_order_id": order_id,
+                        "razorpay_payment_id": clean_pay_id,
+                        "razorpay_signature": signature,
+                    }
+                )
+
     purchase.status = "paid"
-    purchase.razorpay_payment_id = payment_id
+    purchase.razorpay_payment_id = clean_pay_id
     purchase.paid_at = datetime.now(timezone.utc)
     db.session.flush()
     return purchase
@@ -427,7 +505,7 @@ def _save_custom_reference_pdf(org_id: uuid.UUID, pdf_file: Any) -> Optional[str
         raise ValueError("Only PDF files (.pdf) are supported for custom style samples.")
     from app.services import platform_config_service
 
-    max_mb = max(1, platform_config_service.get_setting_int("max_custom_template_pdf_mb", 10))
+    max_mb = max(1, platform_config_service.get_setting_int("max_custom_template_pdf_mb", 10, org_id=org_id))
     max_bytes = max_mb * 1024 * 1024
     stream = pdf_file.stream
     stream.seek(0)

@@ -12,7 +12,7 @@ from app.admin import admin_bp
 from app.auth.decorators import protected_capability_required, role_required
 from app.extensions import db
 from app.models.billing import PlatformTenantInvoice, TenantApiKey
-from app.services import billing_service
+from app.services import billing_service, contract_connect_service
 
 
 @admin_bp.route("/billing", methods=["GET"])
@@ -21,6 +21,7 @@ from app.services import billing_service
 @protected_capability_required
 def billing_dashboard():
     overview = billing_service.get_tenant_billing_overview(g.organization.id)
+    connect_ctx = contract_connect_service.get_org_contract_and_connect_context(g.organization.id)
     api_keys = (
         TenantApiKey.query.filter_by(organization_id=g.organization.id)
         .order_by(TenantApiKey.created_at.desc())
@@ -32,6 +33,9 @@ def billing_dashboard():
         overview=overview,
         billing_mode_descriptions=billing_service.BILLING_MODE_DESCRIPTIONS,
         api_keys=api_keys,
+        active_contract=connect_ctx["active_contract"],
+        pending_contracts=connect_ctx["pending_contracts"],
+        open_thread_count=connect_ctx["open_thread_count"],
     )
 
 

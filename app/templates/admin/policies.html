@@ -1,44 +1,89 @@
 {% extends "shared/base.html" %}
-{% block title %}Policies & Conditions — {{ current_org.name if current_org else 'Admin' }}{% endblock %}
+{% block title %}Policies &amp; Conditions — {{ current_org.name if current_org else 'Admin' }}{% endblock %}
 {% block shell %}{% include "shared/sidebar_admin.html" %}{% endblock %}
 
 {% block content %}
 <div class="container-fluid py-3">
-      <h2 class="mb-1">Tenant Policies & Legal Conditions</h2>
-      <p class="text-muted mb-4">Manage versioned Terms, Privacy, Refund, Cancellation, and Safety Waiver policies. Publishing creates a new tracked version for future PolicyAcceptance records.</p>
+  <h2 class="mb-1">Tenant Policies &amp; Legal Conditions</h2>
+  <p class="text-muted mb-4">
+    Your agency has independent Terms, Privacy, Refund, Cancellation, and Safety Waiver policies (inheriting Platform Defaults until customized).
+    <strong>Every saved version is preserved permanently (none are ever deleted)</strong> for PolicyAcceptance auditing.
+  </p>
 
-      <div class="row g-4">
-        {% for item in policies %}
-        {% set pol = item.policy %}
-        <div class="col-lg-6">
-          <div class="card shadow-sm h-100">
-            <div class="card-header bg-white d-flex justify-content-between align-items-center">
-              <span class="fw-bold text-uppercase">{{ item.policy_type | replace('_', ' ') }}</span>
-              <span class="badge bg-{{ 'primary' if item.source == 'tenant_override' else 'secondary' }}">
-                {{ item.source | replace('_', ' ') }} &middot; v{{ item.version }}
-              </span>
-            </div>
-            <div class="card-body">
-              <form method="POST" action="{{ url_for('admin.policies_manage') }}">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                <input type="hidden" name="policy_type" value="{{ item.policy_type }}"/>
-                <div class="mb-2">
-                  <label class="form-label small fw-semibold">Title</label>
-                  <input type="text" name="title" class="form-control" value="{{ pol.title }}" required>
-                </div>
-                <div class="mb-3">
-                  <label class="form-label small fw-semibold">Policy Body</label>
-                  <textarea name="body" rows="4" class="form-control" required>{{ pol.body }}</textarea>
-                </div>
-                <div class="d-flex justify-content-between align-items-center">
-                  <a href="{{ url_for('public.policy_detail', policy_type=item.policy_type) }}" target="_blank" class="small text-decoration-none">View Public Page</a>
-                  <button type="submit" class="btn btn-sm btn-primary">Publish New Version</button>
-                </div>
-              </form>
-            </div>
-          </div>
+  <div class="row g-4">
+    {% for item in policies %}
+    {% set pol = item.policy %}
+    <div class="col-lg-6">
+      <div class="card shadow-sm h-100">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+          <span class="fw-bold text-uppercase">{{ item.policy_type | replace('_', ' ') }}</span>
+          <span class="badge bg-{{ 'primary' if item.source == 'tenant_override' else 'secondary' }}">
+            {{ item.source | replace('_', ' ') }} &middot; v{{ item.version }}
+          </span>
         </div>
-        {% endfor %}
+        <div class="card-body">
+          <form method="POST" action="{{ url_for('admin.policies_manage') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+            <input type="hidden" name="action" value="publish"/>
+            <input type="hidden" name="policy_type" value="{{ item.policy_type }}"/>
+            <div class="mb-2">
+              <label class="form-label small fw-semibold">Title</label>
+              <input type="text" name="title" class="form-control" value="{{ pol.title }}" required>
+            </div>
+            <div class="mb-3">
+              <label class="form-label small fw-semibold">Policy Body</label>
+              <textarea name="body" rows="4" class="form-control" required>{{ pol.body }}</textarea>
+            </div>
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+              <a href="{{ url_for('public.policy_detail', policy_type=item.policy_type) }}" target="_blank" class="small text-decoration-none">View Public Page</a>
+              <div class="d-flex gap-2">
+                {% if item.source == 'tenant_override' %}
+                  <button type="submit"
+                          form="revertTenantPolicy_{{ item.policy_type }}"
+                          class="btn btn-sm btn-outline-secondary"
+                          onclick="return confirm('Revert active {{ item.policy_type }} policy back to Platform Default? All saved agency versions are preserved.');">
+                    Use Platform Default
+                  </button>
+                {% endif %}
+                <button type="submit" class="btn btn-sm btn-primary">Publish New Version</button>
+              </div>
+            </div>
+          </form>
+          {% if item.source == 'tenant_override' %}
+            <form id="revertTenantPolicy_{{ item.policy_type }}" method="POST" action="{{ url_for('admin.policies_manage') }}" class="d-none">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+              <input type="hidden" name="action" value="revert_default"/>
+              <input type="hidden" name="policy_type" value="{{ item.policy_type }}"/>
+            </form>
+          {% endif %}
+
+          {% if item.history %}
+            <hr class="my-3">
+            <div class="small fw-semibold mb-2">Agency Saved Versions ({{ item.history|length }} preserved, none deleted)</div>
+            <div class="list-group list-group-flush border rounded" style="max-height: 170px; overflow-y: auto;">
+              {% for hv in item.history %}
+                <div class="list-group-item py-2 px-2 small d-flex justify-content-between align-items-center gap-2">
+                  <div class="text-truncate">
+                    <span class="badge bg-{{ 'success' if hv.is_active else 'light text-dark border' }}">v{{ hv.version }} {{ 'Active' if hv.is_active else 'Saved' }}</span>
+                    <strong>{{ hv.title }}</strong>
+                    <span class="text-muted ms-1">{{ hv.published_at.strftime('%Y-%m-%d %H:%M') if hv.published_at else '' }}</span>
+                  </div>
+                  {% if not hv.is_active %}
+                    <form method="POST" action="{{ url_for('admin.policies_manage') }}" class="flex-shrink-0">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                      <input type="hidden" name="action" value="restore"/>
+                      <input type="hidden" name="version_id" value="{{ hv.id }}"/>
+                      <button type="submit" class="btn btn-sm btn-outline-primary py-0 px-2">Restore as New Version</button>
+                    </form>
+                  {% endif %}
+                </div>
+              {% endfor %}
+            </div>
+          {% endif %}
+        </div>
       </div>
+    </div>
+    {% endfor %}
+  </div>
 </div>
 {% endblock %}

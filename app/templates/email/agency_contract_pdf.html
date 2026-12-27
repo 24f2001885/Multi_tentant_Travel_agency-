@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Agency Commercial Agreement - {{ contract.contract_number }}</title>
+  <style>
+    @page { size: A4; margin: 18mm; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #1e293b; font-size: 12px; line-height: 1.5; }
+    .header { border-bottom: 2px solid #4f46e5; padding-bottom: 12px; margin-bottom: 18px; }
+    .brand { font-size: 20px; font-weight: bold; color: #312e81; }
+    .doc-title { font-size: 16px; font-weight: bold; text-align: right; color: #0f172a; }
+    .meta-table, .terms-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+    .meta-table td { vertical-align: top; padding: 3px 0; }
+    .terms-table th { background: #f1f5f9; border: 1px solid #cbd5e1; padding: 8px; text-align: left; width: 38%; }
+    .terms-table td { border: 1px solid #cbd5e1; padding: 8px; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 4px; font-weight: bold; background: #ede9fe; color: #5b21b6; text-transform: uppercase; font-size: 11px; }
+    .clauses { border: 1px solid #cbd5e1; background: #f8fafc; padding: 12px; border-radius: 6px; white-space: pre-wrap; margin-bottom: 18px; }
+    .sign-grid { width: 100%; border-collapse: collapse; margin-top: 24px; }
+    .sign-grid td { width: 50%; vertical-align: top; border: 1px solid #cbd5e1; padding: 12px; }
+    .footer { margin-top: 24px; border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 10px; color: #64748b; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <table class="meta-table">
+      <tr>
+        <td>
+          <div class="brand">TMA Multi-Tenant SaaS Platform</div>
+          <div>Platform Operator &harr; Agency Commercial Agreement</div>
+        </td>
+        <td class="doc-title">
+          PLATFORM SERVICES CONTRACT<br>
+          <span style="font-size: 13px; color: #475569;">{{ contract.contract_number }}</span>
+        </td>
+      </tr>
+    </table>
+  </div>
+
+  <table class="meta-table">
+    <tr>
+      <td style="width: 56%;">
+        <strong>Agency / Tenant:</strong> {{ org.name }}<br>
+        <strong>Owner / Primary Email:</strong> {{ owner_email or '—' }}<br>
+        <strong>Contact Phone:</strong> {{ org.contact_phone or '—' }}<br>
+        {% if org.gst_number %}<strong>Agency GSTIN:</strong> {{ org.gst_number }}<br>{% endif %}
+        <strong>Contract Title:</strong> {{ contract.title }}
+      </td>
+      <td style="width: 44%; text-align: right;">
+        <strong>Status:</strong> <span class="badge">{{ contract.status|replace('_', ' ') }}</span><br>
+        <strong>Effective Start:</strong> {{ contract.start_date.strftime('%d %b %Y') if contract.start_date else '—' }}<br>
+        <strong>End / Renewal Date:</strong> {{ contract.end_date.strftime('%d %b %Y') if contract.end_date else 'Evergreen / Auto-Renew' }}<br>
+        <strong>Generated:</strong> {{ generated_at }}
+      </td>
+    </tr>
+  </table>
+
+  <table class="terms-table">
+    <tbody>
+      <tr>
+        <th>Subscription Tier &amp; Billing Mode</th>
+        <td>{{ contract.subscription_tier|title }} Tier &bull; {{ contract.billing_mode|upper }} Mode ({{ billing_cycle_label }})</td>
+      </tr>
+      <tr>
+        <th>Monthly Base Platform Rent</th>
+        <td>{{ contract.currency }} {{ "%.2f"|format(contract.monthly_rent) }} / month</td>
+      </tr>
+      <tr>
+        <th>Monthly Feature Add-on Fee</th>
+        <td>{{ contract.currency }} {{ "%.2f"|format(contract.feature_addon_fee) }} / month</td>
+      </tr>
+      <tr>
+        <th>One-Time Onboarding / Setup Fee</th>
+        <td>{{ contract.currency }} {{ "%.2f"|format(contract.setup_fee) }}</td>
+      </tr>
+      <tr>
+        <th>Platform Booking Commission</th>
+        <td>{{ "%.2f"|format(contract.platform_commission_pct) }}% per settled booking</td>
+      </tr>
+      <tr>
+        <th>Included Monthly Messaging Quota</th>
+        <td>{{ contract.monthly_quota_units }} message units / month</td>
+      </tr>
+      <tr>
+        <th>Billing Schedule &amp; Autopay</th>
+        <td>Invoice due on {{ contract.payment_due_day }}th of each month &bull; Autopay {{ 'Required' if contract.autopay_required else 'Optional' }}</td>
+      </tr>
+      <tr>
+        <th>SLA Uptime &amp; Termination Notice</th>
+        <td>{{ "%.2f"|format(contract.sla_uptime_pct) }}% Platform SLA &bull; {{ contract.notice_period_days }} days written notice &bull; Auto-Renew: {{ 'Yes' if contract.auto_renew else 'No' }}</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h4 style="margin-bottom: 6px;">Commercial Clauses &amp; Special Terms</h4>
+  <div class="clauses">{{ contract.commercial_terms or 'Standard TMA Platform Master Services Agreement, GST invoicing, and multi-tenant data isolation policies apply.' }}</div>
+
+  <table class="sign-grid">
+    <tr>
+      <td>
+        <strong>Issued By Platform Operator</strong><br>
+        <div style="margin-top: 8px; color: #475569;">
+          Sent for Agency Review: {{ contract.sent_for_acceptance_at.strftime('%d %b %Y %H:%M UTC') if contract.sent_for_acceptance_at else 'Activated / Drafted Directly' }}
+        </div>
+      </td>
+      <td>
+        <strong>Agency Sign-Off &amp; Acceptance</strong><br>
+        <div style="margin-top: 8px; color: #475569;">
+          {% if contract.accepted_at %}
+            Accepted By: <strong>{{ contract.accepted_by_name or 'Agency Authorized Representative' }}</strong><br>
+            Timestamp: {{ contract.accepted_at.strftime('%d %b %Y %H:%M UTC') }}
+          {% else %}
+            Pending electronic acceptance by Agency Administrator.
+          {% endif %}
+        </div>
+      </td>
+    </tr>
+  </table>
+
+  <div class="footer">
+    TMA Multi-Tenant SaaS Platform &bull; Contract Reference {{ contract.contract_number }} &bull; Synchronized with Tenant Billing Profile
+  </div>
+</body>
+</html>

@@ -1,0 +1,107 @@
+{% extends "shared/base.html" %}
+{% block title %}Unlock Premium Template — {{ current_org.name if current_org else 'Admin' }}{% endblock %}
+{% block shell %}{% if layout %}{% include layout %}{% else %}{{ super() }}{% endif %}{% endblock %}
+
+{% block content %}
+<div class="container py-4" style="max-width: 680px;">
+  <div class="mb-3">
+    <a href="{{ url_for('admin.itinerary_templates_list') }}" class="text-decoration-none small">&larr; Back to Itinerary Templates</a>
+  </div>
+
+  <div class="card shadow-sm border-warning-subtle">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+      <div>
+        <h4 class="fw-bold mb-0"><i class="bi bi-unlock-fill text-warning me-2"></i>Unlock Premium Itinerary Template</h4>
+        <div class="small text-muted">Order <code>{{ purchase.razorpay_order_id }}</code></div>
+      </div>
+      <span class="badge bg-warning text-dark fs-6">₹{{ "%.2f"|format(purchase.amount) }}</span>
+    </div>
+
+    <div class="card-body p-4">
+      <div class="border rounded p-3 bg-light mb-4">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+          <div>
+            <h5 class="fw-bold mb-1">{{ template.title }}</h5>
+            <div class="small text-muted">{{ template.duration_days }} days &bull; {{ template.difficulty|title }} &bull; Style: <code>{{ template.layout_style or 'accordion' }}</code></div>
+          </div>
+          <a href="{{ url_for('admin.itinerary_view_preview', style=(template.layout_style or 'accordion'), template_id=template.id) }}" target="_blank" class="btn btn-sm btn-outline-primary">
+            Preview Layout &nearr;
+          </a>
+        </div>
+        {% if template.summary %}
+          <p class="small mb-0 mt-2 text-secondary">{{ template.summary }}</p>
+        {% endif %}
+      </div>
+
+      {% if is_live_order %}
+        <div class="text-center">
+          <p class="small text-muted mb-3">Proceed with Razorpay Checkout to pay ₹{{ "%.2f"|format(purchase.amount) }} and immediately unlock this template for your agency's treks.</p>
+          <button type="button" id="btn-pay-razorpay" class="btn btn-warning fw-bold px-4 py-2 mb-2">
+            <i class="bi bi-credit-card me-1"></i> Pay ₹{{ "%.2f"|format(purchase.amount) }} &amp; Unlock
+          </button>
+          <p class="small text-muted mb-0"><i class="bi bi-shield-check text-success me-1"></i> 256-bit SSL Secured via Razorpay</p>
+        </div>
+
+        <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+        <script>
+          (function () {
+            function submitSuccess(resp) {
+              const f = document.createElement("form");
+              f.method = "POST";
+              f.action = "{{ url_for('admin.itinerary_template_checkout_confirm', purchase_id=purchase.id) }}";
+              const fields = {
+                csrf_token: "{{ csrf_token() }}",
+                razorpay_payment_id: resp.razorpay_payment_id || "",
+                razorpay_order_id: resp.razorpay_order_id || "{{ purchase.razorpay_order_id }}",
+                razorpay_signature: resp.razorpay_signature || ""
+              };
+              for (const [k, v] of Object.entries(fields)) {
+                const inp = document.createElement("input");
+                inp.type = "hidden";
+                inp.name = k;
+                inp.value = v;
+                f.appendChild(inp);
+              }
+              document.body.appendChild(f);
+              f.submit();
+            }
+
+            const btn = document.getElementById("btn-pay-razorpay");
+            if (btn && typeof Razorpay !== "undefined") {
+              const options = {
+                key: "{{ razorpay_key }}",
+                amount: "{{ amount_paise }}",
+                currency: "INR",
+                name: "TMA Marketplace",
+                description: "{{ template.title|e }}",
+                order_id: "{{ purchase.razorpay_order_id }}",
+                prefill: {
+                  name: "{{ (current_user.name or current_org.name)|e }}",
+                  email: "{{ (current_user.email or '')|e }}"
+                },
+                handler: submitSuccess
+              };
+              const rzp = new Razorpay(options);
+              btn.addEventListener("click", function () {
+                rzp.open();
+              });
+            }
+          })();
+        </script>
+      {% else %}
+        <div class="alert alert-info small mb-3">
+          <strong>Sandbox / Test Checkout Mode:</strong> Live Razorpay gateway keys are not active for marketplace checkout in this environment, so you can complete payment directly in sandbox mode to test unlocking and applying this template.
+        </div>
+        <form method="POST" action="{{ url_for('admin.itinerary_template_checkout_confirm', purchase_id=purchase.id) }}" class="d-grid gap-2">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+          <input type="hidden" name="demo_confirm" value="1"/>
+          <button type="submit" class="btn btn-warning fw-bold py-2">
+            <i class="bi bi-check2-circle me-1"></i> Complete Payment (₹{{ "%.2f"|format(purchase.amount) }}) &amp; Unlock Template
+          </button>
+          <a href="{{ url_for('admin.itinerary_templates_list') }}" class="btn btn-outline-secondary btn-sm">Cancel &amp; Return to Library</a>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
