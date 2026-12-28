@@ -326,10 +326,11 @@ def set_platform_setting(
     ensure_default_platform_settings()
     row = PlatformSetting.query.filter_by(key=key).first()
     clean_val = str(value if value is not None else "").strip()
+    stored_val = clean_val if value_type == "text" else clean_val[:255]
     if row is None:
         row = PlatformSetting(
             key=key[:80],
-            value=clean_val[:255],
+            value=stored_val,
             value_type=value_type[:24],
             description=description,
         )
@@ -350,7 +351,11 @@ def set_platform_setting(
             val_int = int(clean_val)
             if val_int < 0:
                 raise ValueError(f"Setting '{key}' cannot be negative.")
-        row.value = clean_val[:255]
+        if value_type == "text" or row.value_type == "text":
+            row.value_type = "text"
+            row.value = clean_val
+        else:
+            row.value = clean_val[:255]
         if description is not None:
             row.description = description
         row.updated_at = datetime.now(timezone.utc)

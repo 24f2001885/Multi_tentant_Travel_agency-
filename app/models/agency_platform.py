@@ -75,6 +75,7 @@ class AgencyContract(TenantScopedMixin, db.Model):
     agency_address = db.Column(db.String(300), nullable=True)
     agency_signatory_title = db.Column(db.String(120), nullable=True)
     signing_link_url = db.Column(db.String(500), nullable=True)
+    uploaded_docx_path = db.Column(db.String(300), nullable=True)
     signed_pdf_path = db.Column(db.String(300), nullable=True)
     signed_pdf_uploaded_at = db.Column(db.DateTime(timezone=True), nullable=True)
     signed_pdf_uploaded_by = db.Column(db.String(120), nullable=True)

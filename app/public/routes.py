@@ -68,14 +68,18 @@ def trek_detail(id: int):
     trek = trek_service.get_public_trek(id)
     if trek is None:
         abort(404)
-    from app.services import itinerary_service, review_service
+    from app.services import departure_service, itinerary_service, review_service
     itinerary = itinerary_service.get_itinerary(trek)
+    departures = departure_service.list_departures_for_trek(trek.id, trek.organization_id)
+    open_departures = [d for d in departures if d.status == "open" and int(d.available_slots or 0) > 0]
     avg_rating, review_count = review_service.average_rating(trek)
     reviews_page = review_service.list_reviews(trek, page=1, per_page=10)
-    can_book = trek.status == "open" and trek.available_slots > 0
+    can_book = trek.status == "open" and (len(open_departures) > 0 or trek.available_slots > 0)
 
     can_review, user_booking, review_reason = review_service.user_can_review_trek(current_user, trek)
     existing_user_review = review_service.get_user_trek_review(current_user, trek)
+    can_comment, user_comment_booking, comment_reason = review_service.user_can_comment_trek(current_user, trek)
+    trip_comments = review_service.list_trek_comments(trek.id, trek.organization_id)
 
     from flask import g
     from app.services import ad_service
@@ -89,6 +93,8 @@ def trek_detail(id: int):
         "trekker/trek_detail.html",
         trek=trek,
         itinerary=itinerary,
+        departures=departures,
+        open_departures=open_departures,
         avg_rating=avg_rating,
         review_count=review_count,
         reviews=reviews_page.items,
@@ -97,6 +103,10 @@ def trek_detail(id: int):
         user_booking=user_booking,
         review_reason=review_reason,
         existing_user_review=existing_user_review,
+        can_comment=can_comment,
+        user_comment_booking=user_comment_booking,
+        comment_reason=comment_reason,
+        trip_comments=trip_comments,
         ad_slots=ad_slots,
     )
 
@@ -106,7 +116,7 @@ def trek_detail(id: int):
 def submit_trek_review(id: int):
     """
     Submits or updates a trip review and optional photo.
-    Allowed for verified trekkers who booked this trek, as well as staff/admin.
+    Strictly allowed ONLY for trekkers marked Present on the trip by staff during the departure window.
     """
     trek = trek_service.get_public_trek(id)
     if trek is None:
@@ -115,8 +125,13 @@ def submit_trek_review(id: int):
     from app.services import review_service, media_service
     can_post, booking, reason = review_service.user_can_review_trek(current_user, trek)
     if not can_post and reason != "already_reviewed":
-        flash("Only verified trekkers who have joined this trek can share reviews.", "warning")
-        return redirect(url_for("public.trek_detail", id=trek.id))
+        if reason == "awaiting_attendance":
+            flash("You have booked this trip, but reviews & photos unlock only after Staff marks you Present on departure day.", "warning")
+        elif reason == "marked_absent":
+            flash("Your departure attendance was marked Absent — only trekkers who attended the trip can post reviews and photos.", "warning")
+        else:
+            flash("Only verified trekkers marked Present on this trek can share reviews and photos.", "warning")
+        return redirect(url_for("public.trek_detail", id=trek.id, _anchor="reviews"))
 
     try:
         rating = int(request.form.get("rating", 5))
@@ -174,6 +189,40 @@ def delete_trek_review(id: int, review_id):
     db.session.commit()
     flash("Review removed.", "info")
     return redirect(url_for("public.trek_detail", id=id, _anchor="reviews"))
+
+
+@public_bp.route("/treks/<hashid:id>/comments/submit", methods=["POST"])
+@login_required
+def submit_trek_comment(id: int):
+    """Posts a pre-trip / batch coordination comment (unlocked once trip is booked, or by assigned staff)."""
+    import uuid
+    from app.services import review_service
+
+    trek = trek_service.get_public_trek(id)
+    if trek is None:
+        abort(404)
+
+    dep_raw = (request.form.get("departure_id") or "").strip()
+    dep_id = None
+    if dep_raw:
+        try:
+            dep_id = uuid.UUID(dep_raw)
+        except ValueError:
+            dep_id = None
+
+    try:
+        review_service.create_trek_comment(
+            current_user,
+            trek,
+            request.form.get("body", ""),
+            departure_id=dep_id,
+        )
+        db.session.commit()
+        flash("Your comment has been posted to the booked trekkers discussion.", "success")
+    except (review_service.ReviewNotAllowedError, ValueError) as exc:
+        db.session.rollback()
+        flash(str(exc), "warning")
+    return redirect(url_for("public.trek_detail", id=trek.id, _anchor="booked-comments"))
 
 
 @public_bp.route("/treks/<hashid:id>/itinerary/pdf")

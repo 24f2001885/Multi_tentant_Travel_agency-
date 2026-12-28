@@ -32,6 +32,7 @@ from app.models.trek_itinerary_day import TrekItineraryDay
 from app.models.itinerary_element import ItineraryElement
 from app.models.trek_media import TrekMedia
 from app.models.trek_review import TrekReview
+from app.models.trek_comment import TrekComment
 from app.models.notification_consent import NotificationConsent
 from app.models.notification_preference import NotificationPreference
 from app.models.message_campaign import MessageCampaign
@@ -709,6 +710,20 @@ def _make_tenant_platform_setting_row(org):
     return row
 
 
+def _make_trek_comment_row(org):
+    u = _make_user_row(org)
+    t = _make_trek_row(org)
+    row = TrekComment(
+        organization_id=org.id,
+        trek_id=t.id,
+        user_id=u.id,
+        body="Isolation booked comment body",
+    )
+    db.session.add(row)
+    db.session.flush()
+    return row
+
+
 MODEL_FACTORIES = {
     User: _make_user_row,
     Role: _make_role_row,
@@ -757,6 +772,7 @@ MODEL_FACTORIES = {
     AgencyDiscussionThread: _make_agency_discussion_thread_row,
     AgencyDiscussionMessage: _make_agency_discussion_message_row,
     TenantPlatformSetting: _make_tenant_platform_setting_row,
+    TrekComment: _make_trek_comment_row,
 }
 
 

@@ -44,6 +44,7 @@ CAPABILITY_CATALOG: List[tuple[str, str, bool]] = [
     ("bookings.force_cancel", "Force-cancel bookings on assigned treks with operational reason", False),
     ("treks.create", "Originate new treks pending admin approval", False),
     ("treks.edit_content", "Edit itinerary and media content on created or assigned treks", False),
+    ("departures.mark_attendance", "Mark trekker attendance on departure day during admin-permitted windows", False),
     ("campaigns.compose", "Compose and send targeted communication campaigns", False),
     # Protected tenant-admin capabilities (for catalog listing/documentation only; enforcement NEVER reads DB)
     ("settings.org.edit", "Edit organization profile, branding, colors, and legal terms", True),
@@ -84,6 +85,11 @@ CAPABILITY_METADATA: Dict[str, Dict[str, str]] = {
         "label": "Edit trek itineraries & media",
         "group": "Treks",
         "description": "Edit itinerary days, display layouts, and photo galleries on created or assigned treks.",
+    },
+    "departures.mark_attendance": {
+        "label": "Mark departure attendance",
+        "group": "Treks",
+        "description": "Check in attendees as Present or Absent during Agency Admin permitted departure-day windows.",
     },
     "participants.view": {
         "label": "View participant rosters",

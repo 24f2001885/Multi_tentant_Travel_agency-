@@ -169,11 +169,13 @@
     <form method="POST" action="{{ url_for('platform.platform_billing_settings_update') }}" class="row g-3 align-items-end">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
       {% for st in platform_settings %}
+      {% if st.value_type != 'text' and st.key != 'master_contract_clauses_template' %}
       <div class="col-md-4">
         <label class="form-label small fw-semibold mb-1" for="set_{{ st.key }}"><code>{{ st.key }}</code></label>
         <input type="text" id="set_{{ st.key }}" name="setting_{{ st.key }}" value="{{ st.value }}" class="form-control form-control-sm">
         {% if st.description %}<div class="form-text">{{ st.description }}</div>{% endif %}
       </div>
+      {% endif %}
       {% endfor %}
       <div class="col-12 d-flex justify-content-end">
         <button type="submit" class="btn btn-sm btn-primary">Save Platform Parameters</button>

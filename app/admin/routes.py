@@ -3,7 +3,8 @@ import json
 import os
 import time
 import uuid
-from datetime import datetime, timedelta, UTC
+from datetime import datetime, timedelta, UTC, timezone
+from decimal import Decimal, InvalidOperation
 
 from flask import render_template, redirect, url_for, request, flash, abort, current_app, g
 from flask_login import login_required, current_user
@@ -23,7 +24,7 @@ from app.models import (
 )
 from app.services import (
     trek_service, auth_service, notification_service, history_service,
-    id_codec, rbac_service, itinerary_service, media_service
+    id_codec, rbac_service, itinerary_service, media_service, departure_service
 )
 
 PER_PAGE_DEFAULT = 20
@@ -214,6 +215,55 @@ def treks_list():
     )
 
 
+def _create_extra_departures_from_form(trek: Trek) -> int:
+    """Creates additional TrekDeparture batches submitted inline from the Trek create/edit form."""
+    starts = request.form.getlist("extra_dep_start[]")
+    ends = request.form.getlist("extra_dep_end[]")
+    labels = request.form.getlist("extra_dep_label[]")
+    slots_list = request.form.getlist("extra_dep_slots[]")
+    prices = request.form.getlist("extra_dep_price[]")
+
+    rows = []
+    for idx, s_raw in enumerate(starts):
+        s_str = (s_raw or "").strip()
+        e_str = (ends[idx] if idx < len(ends) else "").strip()
+        if not s_str or not e_str:
+            continue
+        s_dt = datetime.strptime(s_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        e_dt = datetime.strptime(e_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        if e_dt < s_dt:
+            raise ValueError(f"Additional departure #{idx + 1} end date cannot be earlier than start date.")
+        lbl = (labels[idx] if idx < len(labels) else "").strip() or f"Batch {s_dt.strftime('%d %b')}"
+        raw_slots = (slots_list[idx] if idx < len(slots_list) else "").strip()
+        batch_slots = int(raw_slots) if raw_slots else max(1, int(trek.total_slots or 10))
+        raw_price = (prices[idx] if idx < len(prices) else "").strip()
+        price_override = None
+        if raw_price:
+            try:
+                price_override = Decimal(raw_price)
+            except InvalidOperation as exc:
+                raise ValueError(f"Invalid price override on departure #{idx + 1}.") from exc
+        rows.append((lbl, s_dt, e_dt, batch_slots, price_override))
+
+    if not rows:
+        return 0
+
+    # Ensure primary trek schedule exists as Batch #1 before appending additional dates
+    departure_service.ensure_default_departure(trek)
+    dep_status = "open" if trek.status == "open" else "scheduled"
+    for lbl, s_dt, e_dt, batch_slots, price_override in rows:
+        departure_service.create_departure(
+            trek=trek,
+            batch_label=lbl,
+            start_date=s_dt,
+            end_date=e_dt,
+            total_slots=batch_slots,
+            price_override=price_override,
+            status=dep_status,
+        )
+    return len(rows)
+
+
 @admin_bp.route("/treks/new", methods=["GET", "POST"])
 @login_required
 @role_required("admin")
@@ -253,9 +303,18 @@ def trek_new():
 
         db.session.add(trek)
         db.session.flush()
+        try:
+            extra_count = _create_extra_departures_from_form(trek)
+        except ValueError as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+            return render_template("admin/trek_form.html", form=form, trek=None)
         db.session.add(AuditLog.record(current_user.id, "trek.create", "trek", trek.id))
         db.session.commit()
-        flash(f"Trek '{trek.name}' created. Add itinerary and media below.", "success")
+        if extra_count:
+            flash(f"Trek '{trek.name}' created with {extra_count + 1} scheduled departure dates. Add itinerary and media below.", "success")
+        else:
+            flash(f"Trek '{trek.name}' created. Add itinerary and media below.", "success")
         return redirect(url_for("admin.trek_edit", trek_id=trek.id, tab="itinerary"))
 
     return render_template("admin/trek_form.html", form=form, trek=None)
@@ -308,20 +367,33 @@ def trek_edit(trek_id):
                 details=f"{count} bookings marked completed"
             ))
 
+        try:
+            extra_count = _create_extra_departures_from_form(trek)
+        except ValueError as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+            departures = departure_service.list_departures_for_trek(trek.id, g.organization.id)
+            return render_template("admin/trek_form.html", form=form, trek=trek, departures=departures)
+
         db.session.add(AuditLog.record(current_user.id, "trek.update", "trek", trek.id))
         db.session.commit()
         
-        flash("Trek updated successfully.", "success")
+        if extra_count:
+            flash(f"Trek updated and {extra_count} new departure date(s) scheduled.", "success")
+        else:
+            flash("Trek updated successfully.", "success")
         return redirect(url_for("admin.trek_detail", trek_id=trek.id))
 
     itinerary = itinerary_service.get_itinerary(trek)
     active_tab = request.args.get("tab", "details").strip().lower()
     gallery_ctx = media_service.get_gallery_context(trek)
+    departures = departure_service.list_departures_for_trek(trek.id, g.organization.id)
     return render_template(
         "admin/trek_form.html",
         form=form,
         trek=trek,
         itinerary=itinerary,
+        departures=departures,
         base_url=f"/admin/treks/{id_codec.encode(trek.id)}",
         active_tab=active_tab,
         **gallery_ctx,

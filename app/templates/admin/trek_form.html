@@ -36,6 +36,11 @@
         <i class="bi bi-images me-1"></i> 3. Photo Gallery &amp; Groups <span class="badge {{ 'bg-light text-dark' if active_tab == 'gallery' else 'bg-secondary' }} ms-1">{{ trek.media|length }} Photos</span>
       </a>
     </li>
+    <li class="nav-item">
+      <a class="nav-link text-dark" href="{{ url_for('admin.trek_departures', trek_ref=trek.id) }}">
+        <i class="bi bi-calendar-range me-1"></i> 4. Departures &amp; Batches <span class="badge bg-primary ms-1">{{ (departures or [])|length }}</span>
+      </a>
+    </li>
   </ul>
 {% endif %}
 
@@ -63,10 +68,46 @@
         <div class="col-md-6">{{ form.price.label(class_='form-label') }}{{ form.price(class_='form-control') }}</div>
       </div>
 
-      <h2 class="h6 text-uppercase fw-bold text-muted mb-3"><i class="bi bi-calendar3 me-1"></i> Schedule</h2>
-      <div class="row g-3 mb-4">
-        <div class="col-md-6">{{ form.start_date.label(class_='form-label') }}{{ form.start_date(class_='form-control', type='date') }}</div>
-        <div class="col-md-6">{{ form.end_date.label(class_='form-label') }}{{ form.end_date(class_='form-control', type='date') }}</div>
+      <h2 class="h6 text-uppercase fw-bold text-muted mb-3"><i class="bi bi-calendar3 me-1"></i> Schedule (Multi-Date Departures)</h2>
+      <div class="row g-3 mb-3">
+        <div class="col-md-6">{{ form.start_date.label(class_='form-label') }}{{ form.start_date(class_='form-control', type='date', id='primaryStartDate') }}</div>
+        <div class="col-md-6">{{ form.end_date.label(class_='form-label') }}{{ form.end_date(class_='form-control', type='date', id='primaryEndDate') }}</div>
+      </div>
+
+      <div class="border rounded p-3 bg-light mb-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+          <div>
+            <div class="fw-semibold small"><i class="bi bi-calendar-plus me-1 text-primary"></i>Additional Departure Dates (Same Itinerary, Multiple Batches)</div>
+            <div class="text-muted" style="font-size: 0.78rem;">e.g. 1 Jan–5 Jan, 14 Feb–19 Feb — each batch shares this trek's itinerary &amp; photos with its own dates and slot pool.</div>
+          </div>
+          <div class="d-flex gap-2">
+            {% if trek %}
+              <a href="{{ url_for('admin.trek_departures', trek_ref=trek.id) }}" class="btn btn-sm btn-outline-dark">
+                <i class="bi bi-sliders me-1"></i>Manage All Batches
+              </a>
+            {% endif %}
+            <button type="button" id="addExtraDepartureBtn" class="btn btn-sm btn-outline-primary">
+              <i class="bi bi-plus-circle me-1"></i>Add Departure Date
+            </button>
+          </div>
+        </div>
+
+        {% if trek and departures %}
+          <div class="mb-3">
+            <div class="small fw-semibold text-muted mb-1">Currently Scheduled Batches ({{ departures|length }}):</div>
+            <div class="d-flex flex-wrap gap-2">
+              {% for dep in departures %}
+                <span class="badge bg-white text-dark border py-2 px-2 fw-normal">
+                  <strong>{{ dep.batch_label or 'Batch' }}</strong>:
+                  {{ dep.start_date.strftime('%d %b %Y') }} &rarr; {{ dep.end_date.strftime('%d %b %Y') }}
+                  ({{ dep.available_slots }}/{{ dep.total_slots }} slots, {{ dep.status }})
+                </span>
+              {% endfor %}
+            </div>
+          </div>
+        {% endif %}
+
+        <div id="extraDeparturesContainer" class="d-flex flex-column gap-2"></div>
       </div>
 
       <h2 class="h6 text-uppercase fw-bold text-muted mb-3"><i class="bi bi-layout-text-window me-1"></i> Display &amp; Layout</h2>
@@ -139,4 +180,68 @@
     <i class="bi bi-info-circle me-1"></i> Save the basic trek details first to configure the day-by-day itinerary and upload gallery photos.
   </div>
 {% endif %}
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const container = document.getElementById('extraDeparturesContainer');
+  const addBtn = document.getElementById('addExtraDepartureBtn');
+  if (!container || !addBtn) return;
+
+  const durationInput = document.getElementById('duration_days');
+  const totalSlotsInput = document.getElementById('total_slots');
+
+  function suggestEndDate(startStr) {
+    if (!startStr) return '';
+    const days = Math.max(1, parseInt(durationInput ? durationInput.value : '1', 10) || 1);
+    const dt = new Date(startStr + 'T00:00:00');
+    if (isNaN(dt.getTime())) return '';
+    dt.setDate(dt.getDate() + (days - 1));
+    return dt.toISOString().slice(0, 10);
+  }
+
+  function createRow() {
+    const row = document.createElement('div');
+    row.className = 'row g-2 align-items-end bg-white border rounded p-2';
+    const defaultSlots = totalSlotsInput && totalSlotsInput.value ? totalSlotsInput.value : '20';
+    row.innerHTML = `
+      <div class="col-md-3">
+        <label class="form-label small mb-1">Batch Label</label>
+        <input type="text" name="extra_dep_label[]" class="form-control form-control-sm" placeholder="e.g. Feb Batch">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small mb-1">Start Date</label>
+        <input type="date" name="extra_dep_start[]" class="form-control form-control-sm dep-start-input" required>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small mb-1">End Date</label>
+        <input type="date" name="extra_dep_end[]" class="form-control form-control-sm dep-end-input" required>
+      </div>
+      <div class="col-md-1">
+        <label class="form-label small mb-1">Slots</label>
+        <input type="number" min="1" name="extra_dep_slots[]" value="${defaultSlots}" class="form-control form-control-sm">
+      </div>
+      <div class="col-md-1">
+        <label class="form-label small mb-1">Price (₹)</label>
+        <input type="number" step="0.01" min="0" name="extra_dep_price[]" placeholder="Base" class="form-control form-control-sm">
+      </div>
+      <div class="col-md-1 d-grid">
+        <button type="button" class="btn btn-sm btn-outline-danger remove-dep-btn" title="Remove batch">&times;</button>
+      </div>
+    `;
+    const startInput = row.querySelector('.dep-start-input');
+    const endInput = row.querySelector('.dep-end-input');
+    startInput.addEventListener('change', function() {
+      if (!endInput.value) {
+        endInput.value = suggestEndDate(startInput.value);
+      }
+    });
+    row.querySelector('.remove-dep-btn').addEventListener('click', function() {
+      row.remove();
+    });
+    container.appendChild(row);
+  }
+
+  addBtn.addEventListener('click', createRow);
+});
+</script>
 {% endblock %}

@@ -45,21 +45,56 @@
 
       <div class="card shadow-sm">
         <div class="table-responsive">
-          <table class="table table-hover align-middle mb-0">
+          <table class="table table-hover align-middle mb-0 small">
             <thead class="table-light">
-              <tr><th>Batch</th><th>Dates</th><th>Available / Total</th><th>Price</th><th>Status</th></tr>
+              <tr>
+                <th>Batch</th>
+                <th>Dates</th>
+                <th>Available / Total</th>
+                <th>Price</th>
+                <th>Status</th>
+                <th>Attendance &amp; Departure-Day Window (Admin Permission)</th>
+                <th>Roster</th>
+              </tr>
             </thead>
             <tbody>
               {% for dep in departures %}
+              {% set att = attendance_summaries.get(dep.id|string, {}) %}
+              {% set winfo = window_states.get(dep.id|string, {}) %}
               <tr>
                 <td class="fw-semibold">{{ dep.batch_label or 'Batch' }}</td>
-                <td class="small">{{ dep.start_date.strftime('%Y-%m-%d') }} &rarr; {{ dep.end_date.strftime('%Y-%m-%d') }}</td>
+                <td>{{ dep.start_date.strftime('%Y-%m-%d') }} &rarr; {{ dep.end_date.strftime('%Y-%m-%d') }}</td>
                 <td>{{ dep.available_slots }} / {{ dep.total_slots }}</td>
                 <td>₹{{ dep.effective_price }}</td>
                 <td><span class="badge bg-info text-dark text-uppercase">{{ dep.status }}</span></td>
+                <td>
+                  <div class="mb-1">
+                    <span class="badge {{ 'bg-success' if winfo.allowed else ('bg-warning text-dark' if dep.attendance_window_enabled else 'bg-secondary') }}">
+                      {{ 'OPEN NOW' if winfo.allowed else ('Permitted on ' ~ dep.start_date.strftime('%Y-%m-%d') if dep.attendance_window_enabled else 'Locked by Admin') }}
+                    </span>
+                    <span class="text-muted ms-1">Present {{ att.get('present', 0) }}/{{ att.get('total', 0) }}</span>
+                  </div>
+                  {% if current_user.role == 'admin' %}
+                  <form method="POST" action="{{ url_for('admin.configure_departure_attendance_window', trek_ref=trek_ref, departure_id=dep.id) }}" class="d-flex flex-wrap gap-1 align-items-center">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                    <div class="form-check form-switch mb-0 me-1">
+                      <input class="form-check-input" type="checkbox" name="enabled" value="1" id="attWin_{{ dep.id }}" {{ 'checked' if dep.attendance_window_enabled else '' }}>
+                      <label class="form-check-label" for="attWin_{{ dep.id }}">Allow</label>
+                    </div>
+                    <input type="time" name="window_start_time" value="{{ dep.attendance_window_start.strftime('%H:%M') if dep.attendance_window_start else '05:00' }}" class="form-control form-control-sm" style="width: 105px;" title="Start UTC time on {{ dep.start_date.strftime('%Y-%m-%d') }}">
+                    <input type="time" name="window_end_time" value="{{ dep.attendance_window_end.strftime('%H:%M') if dep.attendance_window_end else '20:00' }}" class="form-control form-control-sm" style="width: 105px;" title="End UTC time on {{ dep.start_date.strftime('%Y-%m-%d') }}">
+                    <button type="submit" class="btn btn-sm btn-outline-primary">Save Window</button>
+                  </form>
+                  {% endif %}
+                </td>
+                <td>
+                  <a href="{{ url_for('admin.admin_departure_attendance', trek_ref=trek_ref, departure_id=dep.id) if current_user.role == 'admin' else url_for('staff.departure_attendance', trek_id=trek.id, departure_id=dep.id) }}" class="btn btn-sm btn-outline-dark">
+                    Attendance Sheet
+                  </a>
+                </td>
               </tr>
               {% else %}
-              <tr><td colspan="5" class="text-center py-4 text-muted">No departures scheduled yet.</td></tr>
+              <tr><td colspan="7" class="text-center py-4 text-muted">No departures scheduled yet.</td></tr>
               {% endfor %}
             </tbody>
           </table>

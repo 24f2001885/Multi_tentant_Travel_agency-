@@ -47,6 +47,7 @@ from app.models.billing import (
     UsageEvent,
 )
 from app.models.trek_departure import TrekDeparture
+from app.models.trek_comment import TrekComment
 from app.models.itinerary_template import (
     CustomTemplateRequest,
     ItineraryTemplate,
@@ -111,6 +112,7 @@ __all__ = [
     "SubscriptionPlanConfig",
     "TenantPlatformSetting",
     "TrekDeparture",
+    "TrekComment",
     "ItineraryTemplate",
     "TemplatePurchase",
     "CustomTemplateRequest",

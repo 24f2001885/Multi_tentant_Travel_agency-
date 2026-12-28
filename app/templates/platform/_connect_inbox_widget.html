@@ -1,0 +1,566 @@
+<!-- Agency Discussions & Issue Inbox (WhatsApp-style Split Chat + SLA Triage) -->
+<style>
+  .wa-inbox-shell {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid #e5e7eb;
+  }
+  @media (min-width: {{ '768px' if is_embed_chat else '992px' }}) {
+    .wa-inbox-shell {
+      flex-direction: row;
+      height: {{ 'calc(100vh - 110px)' if is_embed_chat else '640px' }};
+    }
+  }
+  .wa-sidebar {
+    width: 100%;
+    border-bottom: 1px solid #e5e7eb;
+    background: #ffffff;
+    display: flex;
+    flex-direction: column;
+  }
+  @media (min-width: {{ '768px' if is_embed_chat else '992px' }}) {
+    .wa-sidebar {
+      width: {{ '240px' if is_embed_chat else '340px' }};
+      min-width: {{ '220px' if is_embed_chat else '300px' }};
+      max-width: {{ '270px' if is_embed_chat else '360px' }};
+      border-bottom: 0;
+      border-right: 1px solid #e5e7eb;
+      height: 100%;
+    }
+  }
+  .wa-agency-list {
+    overflow-y: auto;
+    flex: 1 1 auto;
+  }
+  .wa-agency-item {
+    cursor: pointer;
+    border-bottom: 1px solid #f1f5f9;
+    padding: 0.75rem 0.9rem;
+    transition: background-color 0.15s ease;
+    display: flex;
+    gap: 0.75rem;
+    align-items: flex-start;
+  }
+  .wa-agency-item:hover {
+    background-color: #f8fafc;
+  }
+  .wa-agency-item.active {
+    background-color: #eff6ff;
+    border-left: 3px solid #2563eb;
+  }
+  .wa-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: #0f172a;
+    color: #fff;
+    font-weight: 700;
+    font-size: 0.8rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .wa-avatar.is-immediate {
+    background: #dc2626;
+  }
+  .wa-chat-pane {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: 100%;
+    background: #f8fafc;
+  }
+  .wa-thread-tabs {
+    display: flex;
+    gap: 0.4rem;
+    overflow-x: auto;
+    padding: 0.5rem 0.9rem;
+    background: #f1f5f9;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .wa-thread-pill {
+    white-space: nowrap;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #334155;
+    border-radius: 999px;
+    padding: 0.25rem 0.7rem;
+    font-size: 0.78rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .wa-thread-pill.active {
+    background: #0f172a;
+    color: #ffffff;
+    border-color: #0f172a;
+  }
+  .wa-messages-canvas {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 1rem 1.1rem;
+    background-color: #efeae2;
+    background-image: radial-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+    background-size: 16px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    min-height: 260px;
+  }
+  .wa-bubble-row {
+    display: flex;
+    flex-direction: column;
+    max-width: 82%;
+  }
+  .wa-bubble-row.from-platform {
+    align-self: flex-end;
+    align-items: flex-end;
+  }
+  .wa-bubble-row.from-agency {
+    align-self: flex-start;
+    align-items: flex-start;
+  }
+  .wa-bubble-row.is-internal {
+    align-self: center;
+    align-items: center;
+    max-width: 90%;
+  }
+  .wa-bubble {
+    padding: 0.55rem 0.8rem;
+    border-radius: 0.75rem;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    font-size: 0.85rem;
+    line-height: 1.4;
+    word-break: break-word;
+  }
+  .from-platform .wa-bubble {
+    background: #d9fdd3;
+    color: #0f172a;
+    border-top-right-radius: 0.2rem;
+  }
+  .from-agency .wa-bubble {
+    background: #ffffff;
+    color: #0f172a;
+    border: 1px solid #e2e8f0;
+    border-top-left-radius: 0.2rem;
+  }
+  .is-internal .wa-bubble {
+    background: #fef3c7;
+    color: #78350f;
+    border: 1px solid #fde68a;
+  }
+  .wa-composer {
+    background: #f0f2f5;
+    border-top: 1px solid #e2e8f0;
+    padding: 0.65rem 0.9rem;
+  }
+</style>
+
+<div id="connect-inbox" class="card shadow-sm {{ 'border-0 rounded-0' if is_embed_chat else '' }}">
+  <div class="card-header bg-white py-2 px-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <div>
+      <h6 class="fw-bold mb-0"><i class="bi bi-whatsapp me-2 text-success"></i>Agency Connect &amp; Issue Resolution Chat</h6>
+      {% if not is_embed_chat %}
+        <small class="text-muted">Platform Admin &harr; Agency Admin hub. Labels separate <strong>Immediate Server/Technical</strong> issues from <strong>Standard Business/Contract</strong> discussions.</small>
+      {% endif %}
+    </div>
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+      <div class="btn-group btn-group-sm" role="group" aria-label="SLA Lane Filter">
+        <button type="button" class="btn btn-outline-secondary active wa-lane-filter" data-lane="all">All</button>
+        <button type="button" class="btn btn-outline-danger wa-lane-filter" data-lane="immediate">
+          <i class="bi bi-lightning-charge-fill me-1"></i>Immediate
+        </button>
+        <button type="button" class="btn btn-outline-primary wa-lane-filter" data-lane="business">
+          <i class="bi bi-briefcase me-1"></i>Business
+        </button>
+      </div>
+      <span class="badge bg-{{ 'danger' if open_threads_count > 0 else 'success' }}">{{ open_threads_count }} open</span>
+      <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="collapse" data-bs-target="#waNewThreadDrawer" aria-expanded="false">
+        <i class="bi bi-plus-lg me-1"></i>New
+      </button>
+    </div>
+  </div>
+
+  <!-- Collapsible New Discussion Drawer -->
+  <div class="collapse border-bottom bg-light" id="waNewThreadDrawer">
+    <div class="p-3">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <h6 class="fw-bold mb-0"><i class="bi bi-chat-plus me-1 text-primary"></i>Start New Discussion with an Agency</h6>
+        <span class="small text-muted">Choose <strong>Technical / Platform Issue</strong> for immediate server/tech SLA, or <strong>Contract / General</strong> for business threads.</span>
+      </div>
+      <form method="POST" action="{{ connect_post_url or url_for('platform.platform_contracts') }}" class="row g-2">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <input type="hidden" name="form_kind" value="thread"/>
+        <input type="hidden" name="next" value="{{ connect_next or 'contracts' }}"/>
+        {% if is_embed_chat %}<input type="hidden" name="embed" value="1"/>{% endif %}
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold">Agency</label>
+          <select name="organization_id" id="waNewThreadOrg" class="form-select form-select-sm" required>
+            {% for o in orgs %}
+              <option value="{{ o.id }}" {{ 'selected' if selected_org_id == (o.id|string) else '' }}>{{ o.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label small fw-semibold">Subject</label>
+          <input type="text" name="subject" class="form-control form-control-sm" placeholder="e.g. Server 502 / Contract renewal" required>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Task Label</label>
+          <select name="category" class="form-select form-select-sm">
+            {% for cat_k, cat_label in thread_category_labels.items() %}
+              {% set sla = thread_sla_meta.get(cat_k, {}) %}
+              <option value="{{ cat_k }}">{{ cat_label }}{% if sla.get('lane') == 'immediate' %} (IMMEDIATE){% endif %}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Priority</label>
+          <select name="priority" class="form-select form-select-sm">
+            <option value="low">Low</option>
+            <option value="normal" selected>Normal</option>
+            <option value="high">High</option>
+            <option value="urgent">Urgent (Immediate)</option>
+          </select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label small fw-semibold">Contract (Optional)</label>
+          <select name="contract_id" class="form-select form-select-sm">
+            <option value="">None</option>
+            {% for c in contracts %}
+              <option value="{{ c.id }}">{{ c.contract_number }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-10">
+          <input type="text" name="message" class="form-control form-control-sm" placeholder="Message to agency administrator..." required>
+        </div>
+        <div class="col-md-2 d-grid">
+          <button type="submit" class="btn btn-sm btn-primary">Send Message</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- WhatsApp-Style Split Chat Body -->
+  <div class="wa-inbox-shell">
+    <!-- Left Agency Sidebar -->
+    <div class="wa-sidebar">
+      <div class="p-2 border-bottom bg-light">
+        <div class="input-group input-group-sm">
+          <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
+          <input type="text" id="waAgencySearch" class="form-control border-start-0" placeholder="Search agency or topic...">
+        </div>
+      </div>
+      <div class="wa-agency-list" id="waAgencyList">
+        {% for o in orgs %}
+          {% set org_threads = threads | selectattr('organization_id', 'equalto', o.id) | list %}
+          {% set org_open = org_threads | selectattr('status', 'in', ['open', 'awaiting_agency', 'awaiting_platform']) | list %}
+          {% set org_immediate = [] %}
+          {% for t in org_open %}
+            {% if t.category == 'technical_issue' or t.priority == 'urgent' %}
+              {% set _ = org_immediate.append(t) %}
+            {% endif %}
+          {% endfor %}
+          {% set latest_t = org_threads[0] if org_threads else none %}
+          {% set latest_msg = (latest_t.messages[-1] if latest_t and latest_t.messages else none) %}
+          <div class="wa-agency-item"
+               data-org-id="{{ o.id }}"
+               data-org-name="{{ o.name | lower }}"
+               data-has-threads="{{ '1' if org_threads else '0' }}"
+               data-has-immediate="{{ '1' if org_immediate else '0' }}"
+               data-has-business="{{ '1' if (org_threads | length > org_immediate | length) else '0' }}">
+            <div class="wa-avatar {{ 'is-immediate' if org_immediate else '' }}">
+              {{ (o.name[:2] if o.name else 'AG') | upper }}
+            </div>
+            <div class="flex-grow-1 min-w-0">
+              <div class="d-flex justify-content-between align-items-center gap-1">
+                <span class="fw-semibold text-truncate small text-dark">{{ o.name }}</span>
+                {% if latest_t and latest_t.last_message_at %}
+                  <span class="text-muted" style="font-size: 0.7rem; white-space: nowrap;">{{ latest_t.last_message_at.strftime('%d %b %H:%M') }}</span>
+                {% endif %}
+              </div>
+              <div class="d-flex justify-content-between align-items-center gap-1 mt-1">
+                <span class="text-muted text-truncate" style="font-size: 0.75rem;">
+                  {% if latest_msg %}
+                    {{ latest_msg.body[:40] }}{% if latest_msg.body|length > 40 %}&hellip;{% endif %}
+                  {% elif latest_t %}
+                    {{ latest_t.subject }}
+                  {% else %}
+                    No discussions yet
+                  {% endif %}
+                </span>
+                <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                  {% if org_immediate %}
+                    <span class="badge bg-danger rounded-pill" style="font-size: 0.65rem;" title="Immediate Technical/Server Issue">!</span>
+                  {% endif %}
+                  {% if org_open %}
+                    <span class="badge bg-primary rounded-pill" style="font-size: 0.68rem;">{{ org_open | length }}</span>
+                  {% endif %}
+                </div>
+              </div>
+            </div>
+          </div>
+        {% else %}
+          <div class="p-3 text-center text-muted small">No organizations found.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Right Chat Area -->
+    <div class="wa-chat-pane">
+      {% if threads %}
+        <!-- Thread Switcher Pills (Filtered to selected agency via JS) -->
+        <div class="wa-thread-tabs" id="waThreadTabs">
+          {% for th in threads %}
+            {% set sla = thread_sla_meta.get(th.category, {}) %}
+            {% set is_imm = (th.category == 'technical_issue' or th.priority == 'urgent') %}
+            <button type="button"
+                    class="wa-thread-pill"
+                    data-thread-id="{{ th.id }}"
+                    data-org-id="{{ th.organization_id }}"
+                    data-lane="{{ 'immediate' if is_imm else sla.get('lane', 'business') }}"
+                    data-search="{{ (th.thread_number ~ ' ' ~ th.subject ~ ' ' ~ (th.organization.name if th.organization else '')) | lower }}">
+              <span class="badge bg-{{ 'danger' if is_imm else sla.get('badge_class', 'secondary') }} rounded-circle p-1" title="{{ sla.get('sla_note', '') }}"></span>
+              <code>{{ th.thread_number }}</code>
+              <span>{{ th.subject[:26] }}{% if th.subject|length > 26 %}&hellip;{% endif %}</span>
+            </button>
+          {% endfor %}
+        </div>
+
+        <!-- Active Thread Views -->
+        {% for th in threads %}
+          {% set sla = thread_sla_meta.get(th.category, {}) %}
+          {% set is_imm = (th.category == 'technical_issue' or th.priority == 'urgent') %}
+          <div class="wa-thread-view d-none flex-column flex-grow-1" style="min-height: 0;" data-thread-id="{{ th.id }}" data-org-id="{{ th.organization_id }}">
+            <!-- Chat Header -->
+            <div class="bg-white border-bottom px-3 py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+              <div class="min-w-0">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                  <a href="{{ url_for('platform.organization_detail', id=th.organization_id) }}#agency-connect" target="{{ '_top' if is_embed_chat else '_self' }}" class="fw-bold text-decoration-none text-dark">
+                    {{ th.organization.name if th.organization else th.organization_id }}
+                  </a>
+                  <span class="text-muted">&bull;</span>
+                  <span class="fw-semibold small text-secondary">{{ th.subject }}</span>
+                  <code class="small">{{ th.thread_number }}</code>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                  <span class="badge bg-{{ 'danger' if is_imm else sla.get('badge_class', 'secondary') }}" title="{{ sla.get('sla_note', '') }}">
+                    {% if is_imm %}<i class="bi bi-lightning-charge-fill me-1"></i>{% endif %}
+                    {{ sla.get('sla_badge', thread_category_labels.get(th.category, th.category)) }}
+                  </span>
+                  <span class="small text-muted" style="font-size: 0.74rem;">{{ sla.get('sla_note', '') }}</span>
+                  <span class="badge bg-{{ 'danger' if th.priority in ('high', 'urgent') else 'light text-dark border' }}">{{ th.priority|upper }}</span>
+                  <span class="badge bg-{{ 'success' if th.status in ('resolved', 'closed') else ('warning text-dark' if th.status == 'awaiting_agency' else 'primary') }}">
+                    {{ thread_status_labels.get(th.status, th.status) }}
+                  </span>
+                  {% if th.contract %}
+                    <span class="badge bg-info-subtle text-info border border-info-subtle">Contract {{ th.contract.contract_number }}</span>
+                  {% endif %}
+                </div>
+              </div>
+              <form method="POST" action="{{ url_for('platform.organization_connect_status', id=th.organization_id, thread_id=th.id) }}" class="d-flex gap-1 align-items-center">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <input type="hidden" name="next" value="{{ connect_next or 'contracts' }}"/>
+                <select name="status" class="form-select form-select-sm" style="width: auto;">
+                  {% for st_k, st_label in thread_status_labels.items() %}
+                    <option value="{{ st_k }}" {{ 'selected' if th.status == st_k else '' }}>{{ st_label }}</option>
+                  {% endfor %}
+                </select>
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Update</button>
+              </form>
+            </div>
+
+            <!-- Messages Stream -->
+            <div class="wa-messages-canvas">
+              {% for m in th.messages %}
+                <div class="wa-bubble-row {{ 'is-internal' if m.is_internal_note else ('from-platform' if m.sender_role == 'platform_admin' else 'from-agency') }}">
+                  <div class="wa-bubble">
+                    <div class="d-flex justify-content-between align-items-center gap-3 mb-1" style="font-size: 0.74rem;">
+                      <strong>
+                        {{ m.sender_name }}
+                        {% if m.is_internal_note %}
+                          <span class="badge bg-warning text-dark ms-1">Internal Operator Note</span>
+                        {% elif m.sender_role == 'platform_admin' %}
+                          <span class="text-success fw-normal">(Platform)</span>
+                        {% elif m.sender_role == 'staff' %}
+                          <span class="text-primary fw-normal">(Agency Staff)</span>
+                        {% else %}
+                          <span class="text-secondary fw-normal">(Agency Admin)</span>
+                        {% endif %}
+                      </strong>
+                      <span class="text-muted">{{ m.created_at.strftime('%d %b %H:%M UTC') if m.created_at else '' }}</span>
+                    </div>
+                    <div style="white-space: pre-wrap;">{{ m.body }}</div>
+                  </div>
+                </div>
+              {% else %}
+                <div class="text-center text-muted small my-auto">No messages in this thread yet.</div>
+              {% endfor %}
+            </div>
+
+            <!-- Bottom Reply Composer -->
+            <div class="wa-composer">
+              <form method="POST" action="{{ url_for('platform.organization_connect_reply', id=th.organization_id, thread_id=th.id) }}" class="d-flex align-items-center gap-2 flex-wrap">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <input type="hidden" name="next" value="{{ connect_next or 'contracts' }}"/>
+                <input type="text" name="body" class="form-control form-control-sm flex-grow-1" style="min-width: 180px;" placeholder="Type a reply to {{ th.organization.name if th.organization else 'Agency' }}..." required>
+                <div class="form-check mb-0">
+                  <input class="form-check-input" type="checkbox" name="is_internal_note" id="pfIntNote_{{ th.id }}">
+                  <label class="form-check-label small text-muted" for="pfIntNote_{{ th.id }}">Internal Note</label>
+                </div>
+                <button type="submit" class="btn btn-sm btn-success px-3">
+                  <i class="bi bi-send-fill me-1"></i>Send
+                </button>
+              </form>
+            </div>
+          </div>
+        {% endfor %}
+
+        <!-- Empty State when an agency with no threads is clicked -->
+        <div id="waEmptyOrgState" class="d-none flex-column align-items-center justify-content-center flex-grow-1 p-4 text-center text-muted">
+          <i class="bi bi-chat-dots fs-1 mb-2 text-secondary"></i>
+          <h6 class="fw-semibold text-dark mb-1">No discussions for this agency yet</h6>
+          <p class="small mb-3">Click <strong>New</strong> above to start a technical or business conversation with this agency.</p>
+          <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="collapse" data-bs-target="#waNewThreadDrawer">
+            <i class="bi bi-plus-lg me-1"></i>Start Discussion
+          </button>
+        </div>
+      {% else %}
+        <div class="d-flex flex-column align-items-center justify-content-center flex-grow-1 p-4 text-center text-muted">
+          <i class="bi bi-chat-square-text fs-1 mb-2"></i>
+          <p class="small mb-0">No discussion threads found. Click <strong>New</strong> above to message an agency.</p>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const agencyItems = Array.from(document.querySelectorAll('.wa-agency-item'));
+  const threadPills = Array.from(document.querySelectorAll('.wa-thread-pill'));
+  const threadViews = Array.from(document.querySelectorAll('.wa-thread-view'));
+  const laneBtns = Array.from(document.querySelectorAll('.wa-lane-filter'));
+  const searchInput = document.getElementById('waAgencySearch');
+  const emptyOrgState = document.getElementById('waEmptyOrgState');
+  const newThreadOrgSel = document.getElementById('waNewThreadOrg');
+
+  const presetOrgId = {{ (selected_org_id or '') | tojson }};
+  const presetThreadId = {{ (selected_thread_id or '') | tojson }};
+
+  let activeLane = 'all';
+  let activeOrgId = null;
+  let activeThreadId = null;
+
+  function selectThread(threadId) {
+    activeThreadId = threadId;
+    threadPills.forEach(p => {
+      p.classList.toggle('active', p.dataset.threadId === threadId);
+    });
+    threadViews.forEach(v => {
+      const show = v.dataset.threadId === threadId;
+      v.classList.toggle('d-none', !show);
+      v.classList.toggle('d-flex', show);
+      if (show) {
+        const canvas = v.querySelector('.wa-messages-canvas');
+        if (canvas) canvas.scrollTop = canvas.scrollHeight;
+      }
+    });
+    if (emptyOrgState) {
+      emptyOrgState.classList.add('d-none');
+      emptyOrgState.classList.remove('d-flex');
+    }
+  }
+
+  function selectAgency(orgId, preferredThreadId) {
+    activeOrgId = orgId;
+    agencyItems.forEach(item => {
+      item.classList.toggle('active', item.dataset.orgId === orgId);
+    });
+    if (newThreadOrgSel && orgId) {
+      newThreadOrgSel.value = orgId;
+    }
+
+    const matchingPills = threadPills.filter(p => {
+      const orgMatch = p.dataset.orgId === orgId;
+      const laneMatch = activeLane === 'all' || p.dataset.lane === activeLane;
+      return orgMatch && laneMatch;
+    });
+
+    threadPills.forEach(p => {
+      const visible = p.dataset.orgId === orgId && (activeLane === 'all' || p.dataset.lane === activeLane);
+      p.classList.toggle('d-none', !visible);
+    });
+
+    if (matchingPills.length > 0) {
+      const targetPill = (preferredThreadId && matchingPills.find(p => p.dataset.threadId === preferredThreadId)) || matchingPills[0];
+      selectThread(targetPill.dataset.threadId);
+    } else {
+      threadViews.forEach(v => {
+        v.classList.add('d-none');
+        v.classList.remove('d-flex');
+      });
+      if (emptyOrgState) {
+        emptyOrgState.classList.remove('d-none');
+        emptyOrgState.classList.add('d-flex');
+      }
+    }
+  }
+
+  function applyFilters() {
+    const q = (searchInput ? searchInput.value : '').trim().toLowerCase();
+    agencyItems.forEach(item => {
+      const orgId = item.dataset.orgId;
+      const orgName = item.dataset.orgName || '';
+      const hasMatchingThread = threadPills.some(p => {
+        if (p.dataset.orgId !== orgId) return false;
+        const laneOk = activeLane === 'all' || p.dataset.lane === activeLane;
+        const searchOk = !q || (p.dataset.search || '').includes(q);
+        return laneOk && searchOk;
+      });
+      const nameMatches = !q || orgName.includes(q);
+      const laneOkForEmpty = activeLane === 'all'
+        ? true
+        : (activeLane === 'immediate' ? item.dataset.hasImmediate === '1' : hasMatchingThread);
+      const show = (nameMatches && laneOkForEmpty) || hasMatchingThread;
+      item.classList.toggle('d-none', !show);
+    });
+    if (activeOrgId) {
+      selectAgency(activeOrgId);
+    }
+  }
+
+  agencyItems.forEach(item => {
+    item.addEventListener('click', () => selectAgency(item.dataset.orgId));
+  });
+
+  threadPills.forEach(pill => {
+    pill.addEventListener('click', () => selectThread(pill.dataset.threadId));
+  });
+
+  laneBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeLane = btn.dataset.lane;
+      laneBtns.forEach(b => b.classList.toggle('active', b === btn));
+      applyFilters();
+    });
+  });
+
+  if (searchInput) {
+    searchInput.addEventListener('input', applyFilters);
+  }
+
+  const initialAgency =
+    (presetOrgId && agencyItems.find(i => i.dataset.orgId === presetOrgId)) ||
+    agencyItems.find(i => i.dataset.hasImmediate === '1') ||
+    agencyItems.find(i => i.dataset.hasThreads === '1') ||
+    agencyItems[0];
+  if (initialAgency) {
+    selectAgency(initialAgency.dataset.orgId, presetThreadId);
+  }
+});
+</script>

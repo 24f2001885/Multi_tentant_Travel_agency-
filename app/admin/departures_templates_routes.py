@@ -4,7 +4,7 @@ Curated / Paid / Custom Itinerary Templates (Milestone P20).
 """
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 from decimal import Decimal, InvalidOperation
 import uuid
 
@@ -17,6 +17,7 @@ from app.extensions import db
 from app.models.audit_log import AuditLog
 from app.models.itinerary_template import ItineraryTemplate, TemplatePurchase
 from app.models.trek import Trek
+from app.models.trek_departure import TrekDeparture
 from app.services import departure_service, id_codec, itinerary_template_service
 
 
@@ -69,6 +70,14 @@ def trek_departures(trek_ref: str):
 
     departures = departure_service.list_departures_for_trek(trek.id, g.organization.id)
     reviews_summary = departure_service.get_trek_review_rollup(trek.id, g.organization.id)
+    attendance_summaries = {
+        str(d.id): departure_service.get_departure_attendance_summary(d.id, g.organization.id)
+        for d in departures
+    }
+    window_states = {
+        str(d.id): departure_service.evaluate_attendance_window(d, actor=current_user)
+        for d in departures
+    }
     layout = "shared/sidebar_admin.html" if current_user.role == "admin" else "shared/sidebar_staff.html"
     return render_template(
         "admin/trek_departures.html",
@@ -76,7 +85,126 @@ def trek_departures(trek_ref: str):
         trek_ref=trek_ref,
         departures=departures,
         reviews_summary=reviews_summary,
+        attendance_summaries=attendance_summaries,
+        window_states=window_states,
         layout=layout,
+    )
+
+
+@admin_bp.route("/treks/<trek_ref>/departures/<uuid:departure_id>/attendance-window", methods=["POST"])
+@login_required
+@role_required("admin")
+def configure_departure_attendance_window(trek_ref: str, departure_id: uuid.UUID):
+    """Agency Admin grants/revokes departure-day attendance marking permission & hours for staff."""
+    trek = _resolve_trek_or_404(trek_ref)
+    dep = TrekDeparture.query.filter_by(
+        id=departure_id, trek_id=trek.id, organization_id=g.organization.id
+    ).first_or_404()
+
+    enabled = request.form.get("enabled", "") in ("1", "on", "true", "yes")
+    start_raw = (request.form.get("window_start_time") or "05:00").strip()
+    end_raw = (request.form.get("window_end_time") or "20:00").strip()
+    try:
+        sh, sm = [int(x) for x in start_raw.split(":", 1)]
+        eh, em = [int(x) for x in end_raw.split(":", 1)]
+        departure_service.configure_attendance_window(
+            dep,
+            admin_user=current_user,
+            enabled=enabled,
+            window_start_time=time(sh, sm),
+            window_end_time=time(eh, em),
+        )
+        db.session.add(
+            AuditLog(
+                organization_id=g.organization.id,
+                user_id=current_user.id,
+                action="departure.attendance_window",
+                target_type="trek_departure",
+                target_id=str(dep.id),
+                details=json.dumps({
+                    "enabled": bool(dep.attendance_window_enabled),
+                    "start": dep.attendance_window_start.isoformat() if dep.attendance_window_start else None,
+                    "end": dep.attendance_window_end.isoformat() if dep.attendance_window_end else None,
+                }),
+            )
+        )
+        db.session.commit()
+        state_lbl = "opened on departure day" if enabled else "locked"
+        flash(f"Attendance window {state_lbl} for {dep.batch_label or dep.start_date.strftime('%Y-%m-%d')}.", "success")
+    except (ValueError, departure_service.AttendanceWindowError) as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("admin.trek_departures", trek_ref=trek_ref))
+
+
+@admin_bp.route("/treks/<trek_ref>/departures/<uuid:departure_id>/attendance", methods=["GET", "POST"])
+@login_required
+@role_required("admin")
+def admin_departure_attendance(trek_ref: str, departure_id: uuid.UUID):
+    """Agency Admin view and attendance marking sheet for a specific departure batch."""
+    trek = _resolve_trek_or_404(trek_ref)
+    dep = TrekDeparture.query.filter_by(
+        id=departure_id, trek_id=trek.id, organization_id=g.organization.id
+    ).first_or_404()
+
+    window_info = departure_service.evaluate_attendance_window(dep, actor=current_user)
+    if request.method == "POST":
+        booking_id = request.form.get("booking_id", type=int)
+        att_status = request.form.get("attendance_status", "").strip()
+        note = request.form.get("note", "").strip()
+        try:
+            b = departure_service.mark_departure_attendance(
+                dep,
+                booking_id=booking_id,
+                attendance_status=att_status,
+                actor=current_user,
+                note=note,
+            )
+            db.session.add(
+                AuditLog(
+                    organization_id=g.organization.id,
+                    user_id=current_user.id,
+                    action="departure.attendance.mark",
+                    target_type="booking",
+                    target_id=str(b.id),
+                    details=json.dumps({"departure_id": str(dep.id), "attendance_status": b.attendance_status}),
+                )
+            )
+            db.session.commit()
+            flash(f"Marked {b.user.name} as {b.attendance_status.upper()}.", "success")
+            return redirect(url_for("admin.admin_departure_attendance", trek_ref=trek_ref, departure_id=dep.id))
+        except (ValueError, departure_service.AttendanceWindowError) as exc:
+            db.session.rollback()
+            flash(str(exc), "danger")
+            bookings = departure_service.list_departure_bookings(dep.id, g.organization.id)
+            summary = departure_service.get_departure_attendance_summary(dep.id, g.organization.id)
+            return (
+                render_template(
+                    "staff/departure_attendance.html",
+                    trek=trek,
+                    departure=dep,
+                    bookings=bookings,
+                    window_info=window_info,
+                    summary=summary,
+                    post_url=url_for("admin.admin_departure_attendance", trek_ref=trek_ref, departure_id=dep.id),
+                    back_url=url_for("admin.trek_departures", trek_ref=trek_ref),
+                    layout="shared/sidebar_admin.html",
+                ),
+                403,
+            )
+
+    bookings = departure_service.list_departure_bookings(dep.id, g.organization.id)
+    summary = departure_service.get_departure_attendance_summary(dep.id, g.organization.id)
+    return render_template(
+        "staff/departure_attendance.html",
+        trek=trek,
+        departure=dep,
+        bookings=bookings,
+        window_info=window_info,
+        summary=summary,
+        post_url=url_for("admin.admin_departure_attendance", trek_ref=trek_ref, departure_id=dep.id),
+        back_url=url_for("admin.trek_departures", trek_ref=trek_ref),
+        layout="shared/sidebar_admin.html",
     )
 
 

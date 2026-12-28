@@ -61,6 +61,9 @@
           <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=pc.id) }}" class="btn btn-sm btn-outline-dark">
             <i class="bi bi-download me-1"></i>Download Contract PDF
           </a>
+          <a href="{{ url_for('admin.download_platform_contract_docx', contract_id=pc.id) }}" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-file-earmark-word me-1"></i>Word (.docx)
+          </a>
           {% if pc.signing_link_url %}
             <a href="{{ pc.signing_link_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary fw-semibold">
               <i class="bi bi-pen me-1"></i>Sign Contract PDF &nearr;
@@ -125,6 +128,9 @@
           <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=active_contract.id) }}" class="btn btn-sm btn-outline-secondary">
             <i class="bi bi-download me-1"></i>Download PDF
           </a>
+          <a href="{{ url_for('admin.download_platform_contract_docx', contract_id=active_contract.id) }}" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-file-earmark-word me-1"></i>Word (.docx)
+          </a>
           {% if active_contract.signing_link_url %}
             <a href="{{ active_contract.signing_link_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-dark">
               <i class="bi bi-pen me-1"></i>Signing Link &nearr;
@@ -180,6 +186,7 @@
                 <div class="d-flex flex-wrap gap-1 mb-1">
                   <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=c.id, inline=1) }}" target="_blank" class="btn btn-sm btn-outline-primary">View PDF</a>
                   <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=c.id) }}" class="btn btn-sm btn-outline-secondary">Download</a>
+                  <a href="{{ url_for('admin.download_platform_contract_docx', contract_id=c.id) }}" class="btn btn-sm btn-outline-secondary">Word (.docx)</a>
                   {% if c.signing_link_url %}
                     <a href="{{ c.signing_link_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-dark">Sign Link &nearr;</a>
                   {% endif %}

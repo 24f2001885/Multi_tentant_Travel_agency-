@@ -264,3 +264,6 @@ mad1/
 | P25 | Governed Message Template Requests & Ledger Filters | P17, P18 | Bypassing platform review for Meta WhatsApp templates |
 | P26 | DB-Driven Platform Config, DevTools & CI/CD Hardening | P19, P23 | Missing baseline DB rows breaking default tax/commission lookups |
 | P27 | Agency Contracts, Billing Alignment & Two-Way Connect | P23+, P26 | Draft contract PDF / internal operator note leakage across tenant planes |
+| P28–P31 | Per-Tenant Commissions, Staff Helpdesk, Template Variants & Word/`.docx` Contract Signing | P25–P27 | Untrusted `.docx` XML parsing (`defusedxml`) or cross-tenant base-contract leak |
+| P32 | Multi-Departure Booking Picker, `TrekComment`, Admin-Permitted Departure Attendance Window & Present-Only Reviews | P20 | Timezone/day drift on attendance window check or `allow_uncompleted` bypassing Present gate |
+| P33+ (Planned) | QR/OTP Trailhead Check-In, Per-Participant Attendance, Automated No-Show Credits & Batch Memory Albums | P32 | Race conditions between automated no-show release and waitlist promotion |

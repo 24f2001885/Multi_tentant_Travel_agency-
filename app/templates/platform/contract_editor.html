@@ -1,0 +1,310 @@
+{% extends "platform/base_platform.html" %}
+
+{% block title %}Word &amp; Clause Editor — {{ contract.contract_number }}{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+  <div>
+    <h2 class="fw-bold mb-1">
+      Word Clause &amp; Field Editor: <code>{{ contract.contract_number }}</code>
+    </h2>
+    <p class="text-muted mb-0">
+      Customize clauses (or inherit any existing agency contract as a base), adjust agency field variables, export/import Word (<code>.docx</code>), and convert to final PDF for signing.
+    </p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a href="{{ url_for('platform.platform_contract_docx', contract_id=contract.id) }}" class="btn btn-sm btn-outline-primary">
+      <i class="bi bi-file-earmark-word me-1"></i>Download Word (.docx)
+    </a>
+    {% if contract.uploaded_docx_path %}
+    <a href="{{ url_for('platform.platform_contract_docx', contract_id=contract.id, kind='uploaded') }}" class="btn btn-sm btn-outline-info">
+      <i class="bi bi-file-earmark-arrow-down me-1"></i>DL Uploaded Word
+    </a>
+    {% endif %}
+    <a href="{{ url_for('platform.platform_contract_pdf', contract_id=contract.id, inline=1) }}" target="_blank" class="btn btn-sm btn-outline-dark">
+      <i class="bi bi-eye me-1"></i>View PDF
+    </a>
+    <a href="{{ url_for('platform.platform_contract_pdf', contract_id=contract.id) }}" class="btn btn-sm btn-outline-secondary">
+      <i class="bi bi-download me-1"></i>Download PDF
+    </a>
+    <a href="{{ url_for('platform.platform_contracts') }}" class="btn btn-sm btn-light border">Back to Contracts</a>
+  </div>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card shadow-sm">
+      <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+          <strong>1. Edit Agency Fields, Commercials &amp; Legal Clauses</strong>
+          <div class="small text-muted">Organization: <strong>{{ org.name }}</strong> &bull; Status: <span class="badge bg-secondary">{{ contract.status|replace('_', ' ') }}</span></div>
+        </div>
+      </div>
+      <div class="card-body">
+        <form method="POST" id="contractEditorForm" enctype="multipart/form-data" class="row g-3">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+          <input type="hidden" name="organization_id" value="{{ org.id }}"/>
+
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Load Clauses From Existing Contract (Optional Base)</label>
+            <select name="base_contract_id" id="edBaseContractSelect" class="form-select form-select-sm">
+              <option value="">-- Keep Current Clauses --</option>
+              {% for bc in base_contracts %}
+                {% if bc.id != contract.id %}
+                  <option value="{{ bc.id }}">{{ bc.contract_number }} — {{ bc.organization.name if bc.organization else 'Agency' }} ({{ bc.subscription_tier|title }})</option>
+                {% endif %}
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Upload Word Contract (.docx)</label>
+            <input type="file" name="clauses_docx" id="edClausesDocxInput" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="form-control form-control-sm">
+            <div class="form-text" id="edClausesDocxStatus">Selecting a <code>.docx</code> file loads its clauses immediately into the editor below.</div>
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Contract Title</label>
+            <input type="text" name="title" id="edTitle" value="{{ contract.title }}" class="form-control form-control-sm" required>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold">Plan Tier</label>
+            <select name="subscription_tier" id="edTier" class="form-select form-select-sm">
+              {% for tk in ('starter', 'growth', 'enterprise', 'custom') %}
+                <option value="{{ tk }}" {{ 'selected' if contract.subscription_tier == tk else '' }}>{{ tk|title }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold">Billing Mode / Cycle</label>
+            <div class="input-group input-group-sm">
+              <select name="billing_mode" id="edMode" class="form-select">
+                {% for bm in ('plan', 'postpaid', 'prepaid') %}
+                  <option value="{{ bm }}" {{ 'selected' if contract.billing_mode == bm else '' }}>{{ bm }}</option>
+                {% endfor %}
+              </select>
+              <select name="billing_cycle" id="edCycle" class="form-select">
+                {% for bc_key in ('monthly', 'quarterly', 'annual') %}
+                  <option value="{{ bc_key }}" {{ 'selected' if contract.billing_cycle == bc_key else '' }}>{{ bc_key }}</option>
+                {% endfor %}
+              </select>
+            </div>
+          </div>
+
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Agency Legal Name</label>
+            <input type="text" name="agency_legal_name" value="{{ contract.agency_legal_name or org.name }}" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Agency Registered Address</label>
+            <input type="text" name="agency_address" value="{{ contract.agency_address or '' }}" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Signatory Designation</label>
+            <input type="text" name="agency_signatory_title" value="{{ contract.agency_signatory_title or '' }}" class="form-control form-control-sm">
+          </div>
+
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">PDF Signing Link (URL)</label>
+            <input type="url" name="signing_link_url" value="{{ contract.signing_link_url or '' }}" class="form-control form-control-sm" placeholder="https://sign.example.com/...">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Upload Signed PDF (Optional .pdf)</label>
+            <input type="file" name="signed_pdf" accept=".pdf,application/pdf" class="form-control form-control-sm">
+          </div>
+
+          <div class="col-md-2">
+            <label class="form-label small fw-semibold">Rent (₹)</label>
+            <input type="number" step="0.01" name="monthly_rent" id="edRent" value="{{ '%.2f'|format(contract.monthly_rent) }}" class="form-control form-control-sm" required>
+          </div>
+          <div class="col-md-2">
+            <label class="form-label small fw-semibold">Addon (₹)</label>
+            <input type="number" step="0.01" name="feature_addon_fee" id="edAddon" value="{{ '%.2f'|format(contract.feature_addon_fee) }}" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label small fw-semibold">Setup (₹)</label>
+            <input type="number" step="0.01" name="setup_fee" id="edSetup" value="{{ '%.2f'|format(contract.setup_fee) }}" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label small fw-semibold">Comm. (%)</label>
+            <input type="number" step="0.01" min="0" max="100" name="platform_commission_pct" id="edComm" value="{{ '%.2f'|format(contract.platform_commission_pct) }}" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label small fw-semibold">Quota</label>
+            <input type="number" min="0" name="monthly_quota_units" id="edQuota" value="{{ contract.monthly_quota_units }}" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-2">
+            <label class="form-label small fw-semibold">Due Day</label>
+            <input type="number" min="1" max="28" name="payment_due_day" id="edDue" value="{{ contract.payment_due_day }}" class="form-control form-control-sm">
+          </div>
+
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold">Start Date</label>
+            <input type="date" name="start_date" value="{{ contract.start_date.isoformat() if contract.start_date else today_str }}" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold">End Date</label>
+            <input type="date" name="end_date" value="{{ contract.end_date.isoformat() if contract.end_date else '' }}" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold">SLA Uptime (%)</label>
+            <input type="number" step="0.01" min="50" max="100" name="sla_uptime_pct" id="edSla" value="{{ '%.2f'|format(contract.sla_uptime_pct) }}" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold">Notice Days</label>
+            <input type="number" min="0" name="notice_period_days" id="edNotice" value="{{ contract.notice_period_days }}" class="form-control form-control-sm">
+          </div>
+
+          <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <label class="form-label small fw-semibold mb-0">Word Agreement Clauses <span class="text-muted fw-normal">(Supports per-agency variables)</span></label>
+              <button type="button" id="edPreviewBtn" class="btn btn-sm btn-outline-info">Refresh Word Preview &rarr;</button>
+            </div>
+            <textarea name="commercial_terms" id="edClausesTextarea" rows="12" class="form-control form-control-sm font-monospace" required>{{ contract.commercial_terms or '' }}</textarea>
+            <div class="form-text">Variables: <code>{% for v in contract_template_vars %}{{ '{{ ' ~ v ~ ' }}' }}{% if not loop.last %}, {% endif %}{% endfor %}</code></div>
+          </div>
+
+          <div class="col-12 d-flex flex-wrap gap-3 align-items-center">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" name="autopay_required" id="edAutopay" {{ 'checked' if contract.autopay_required else '' }}>
+              <label class="form-check-label small" for="edAutopay">Autopay Mandate Required</label>
+            </div>
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" name="auto_renew" id="edAutoRenew" {{ 'checked' if contract.auto_renew else '' }}>
+              <label class="form-check-label small" for="edAutoRenew">Auto-Renew on Expiry</label>
+            </div>
+          </div>
+
+          <div class="col-12 d-flex flex-wrap gap-2 pt-2 border-top">
+            {% if contract.status in ('draft', 'pending_acceptance') %}
+              <button type="submit" name="workflow_action" value="save_draft" class="btn btn-sm btn-outline-primary fw-semibold">
+                <i class="bi bi-save me-1"></i>Save Word Draft
+              </button>
+              <button type="submit" name="workflow_action" value="convert_and_send" class="btn btn-sm btn-primary fw-semibold">
+                <i class="bi bi-file-earmark-pdf me-1"></i>Convert to PDF &amp; Send to Sign
+              </button>
+              <button type="submit" name="workflow_action" value="convert_and_activate" class="btn btn-sm btn-success fw-semibold">
+                <i class="bi bi-check2-circle me-1"></i>Finalize PDF &amp; Activate
+              </button>
+            {% else %}
+              <button type="submit" name="workflow_action" value="clone_draft" class="btn btn-sm btn-primary fw-semibold">
+                <i class="bi bi-files me-1"></i>Save as New Amended Word Draft
+              </button>
+              <span class="small text-muted align-self-center">Signed/active contracts stay immutable; save changes as a new draft or update the Master Base template.</span>
+            {% endif %}
+            <button type="submit" name="workflow_action" value="save_as_master" class="btn btn-sm btn-outline-secondary fw-semibold">
+              <i class="bi bi-bookmark-check me-1"></i>Save Clauses as Master Base
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card shadow-sm h-100">
+      <div class="card-header bg-white py-3">
+        <strong>2. Tailored Document Preview (Merged Word View for {{ org.name }})</strong>
+        <div class="small text-muted">Every agency variable substituted cleanly before converting to PDF.</div>
+      </div>
+      <div class="card-body bg-light">
+        <pre id="edLivePreviewBox" class="bg-white border rounded p-3 small mb-0" style="white-space: pre-wrap; font-family: Georgia, 'Times New Roman', serif; line-height: 1.55;">{{ rendered_preview }}</pre>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const presets = {{ base_contract_presets | tojson }};
+  const baseSel = document.getElementById('edBaseContractSelect');
+  const clausesEl = document.getElementById('edClausesTextarea');
+  const previewBtn = document.getElementById('edPreviewBtn');
+  const previewBox = document.getElementById('edLivePreviewBox');
+  const formEl = document.getElementById('contractEditorForm');
+
+  async function refreshPreview() {
+    if (!formEl || !previewBox) return;
+    const fd = new FormData(formEl);
+    fd.delete('clauses_docx');
+    fd.delete('signed_pdf');
+    try {
+      const resp = await fetch("{{ url_for('platform.platform_contract_preview_clauses') }}", {
+        method: 'POST',
+        body: fd,
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      const data = await resp.json();
+      if (data.ok) {
+        previewBox.textContent = data.rendered_text;
+      } else {
+        previewBox.textContent = 'Preview error: ' + (data.error || 'Invalid template');
+      }
+    } catch (e) {
+      previewBox.textContent = 'Could not refresh preview.';
+    }
+  }
+
+  if (baseSel) {
+    baseSel.addEventListener('change', function() {
+      const picked = presets.find(p => p.id === baseSel.value);
+      if (!picked) return;
+      if (clausesEl) clausesEl.value = picked.commercial_terms;
+      const map = {
+        edTier: picked.subscription_tier,
+        edMode: picked.billing_mode,
+        edCycle: picked.billing_cycle,
+        edRent: picked.monthly_rent,
+        edAddon: picked.feature_addon_fee,
+        edSetup: picked.setup_fee,
+        edComm: picked.platform_commission_pct,
+        edQuota: picked.monthly_quota_units,
+        edDue: picked.payment_due_day,
+        edSla: picked.sla_uptime_pct,
+        edNotice: picked.notice_period_days
+      };
+      Object.entries(map).forEach(([id, val]) => {
+        const el = document.getElementById(id);
+        if (el && val !== undefined) el.value = val;
+      });
+      refreshPreview();
+    });
+  }
+  if (previewBtn) {
+    previewBtn.addEventListener('click', refreshPreview);
+  }
+
+  const docxInput = document.getElementById('edClausesDocxInput');
+  const docxStatus = document.getElementById('edClausesDocxStatus');
+  if (docxInput && clausesEl && formEl) {
+    docxInput.addEventListener('change', async function() {
+      const file = docxInput.files && docxInput.files[0];
+      if (!file) return;
+      if (docxStatus) docxStatus.textContent = 'Extracting clauses from "' + file.name + '"...';
+      const fd = new FormData();
+      const csrfInput = formEl.querySelector('input[name="csrf_token"]');
+      if (csrfInput) fd.append('csrf_token', csrfInput.value);
+      fd.append('clauses_docx', file);
+      try {
+        const resp = await fetch("{{ url_for('platform.platform_contract_extract_docx') }}", {
+          method: 'POST',
+          body: fd,
+          headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        const data = await resp.json();
+        if (data.ok) {
+          clausesEl.value = data.clauses_text;
+          if (docxStatus) {
+            docxStatus.innerHTML = '<span class="text-success fw-semibold">Loaded Word contract: ' + data.filename + '</span>';
+          }
+          refreshPreview();
+        } else if (docxStatus) {
+          docxStatus.innerHTML = '<span class="text-danger">' + (data.error || 'Could not read Word file.') + '</span>';
+        }
+      } catch (err) {
+        if (docxStatus) docxStatus.innerHTML = '<span class="text-danger">Failed to extract Word (.docx) clauses.</span>';
+      }
+    });
+  }
+});
+</script>
+{% endblock %}

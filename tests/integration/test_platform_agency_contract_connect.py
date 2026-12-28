@@ -498,3 +498,234 @@ def test_contract_variable_pdf_signing_link_view_download_and_signed_archive(
         ).status_code
         == 404
     )
+
+
+def test_word_draft_editing_base_contract_selection_and_docx_download(
+    app, make_user, client_platform, client_a, client_b, platform_admin, org_a, org_b, tmp_path, monkeypatch
+):
+    from app.models.agency_platform import AgencyContract
+    from app.tenancy import tenant_context
+
+    monkeypatch.chdir(tmp_path)
+    with app.app_context(), tenant_context(org_a.id):
+        admin_a = make_user(org_a, role="admin", email="docx_admin_a@example.com")
+        db.session.get(Organization, org_a.id).tenant_admin_user_id = admin_a.id
+        admin_a_id = admin_a.id
+        db.session.commit()
+    with app.app_context(), tenant_context(org_b.id):
+        admin_b = make_user(org_b, role="admin", email="docx_admin_b@example.com")
+        db.session.get(Organization, org_b.id).tenant_admin_user_id = admin_b.id
+        admin_b_id = admin_b.id
+        db.session.commit()
+
+    with client_platform.session_transaction() as sess:
+        sess["platform_admin_id"] = str(platform_admin.id)
+
+    # 1. Create Org A contract (XYZ) & Org B contract (ABX)
+    client_platform.post(
+        "/platform/contracts",
+        data={
+            "form_kind": "contract",
+            "organization_id": str(org_a.id),
+            "title": "Org A XYZ Template",
+            "agency_legal_name": "Alpha Co",
+            "monthly_rent": "4000.00",
+            "commercial_terms": "XYZ CLAUSE: {{ agency_legal_name }} monthly fee {{ monthly_rent }}.",
+            "initial_status": "active",
+        },
+        follow_redirects=True,
+    )
+    with app.app_context(), tenant_context(org_a.id):
+        c_xyz = AgencyContract.query.filter_by(organization_id=org_a.id, title="Org A XYZ Template").first()
+        assert c_xyz is not None
+        c_xyz_id = c_xyz.id
+
+    # 2. Preview tailored clauses for Org B using Org A's contract as base
+    preview_resp = client_platform.post(
+        "/platform/contracts/preview-clauses",
+        data={
+            "organization_id": str(org_b.id),
+            "base_contract_id": str(c_xyz_id),
+            "agency_legal_name": "Beta Mountain Co",
+            "monthly_rent": "5250.00",
+        },
+    )
+    assert preview_resp.status_code == 200
+    pj = preview_resp.get_json()
+    assert pj["ok"] is True
+    assert "XYZ CLAUSE: Beta Mountain Co monthly fee 5250.00." in pj["rendered_text"]
+
+    # 3. Save as editable Word Draft inheriting from base_contract_id
+    client_platform.post(
+        "/platform/contracts",
+        data={
+            "form_kind": "contract",
+            "organization_id": str(org_b.id),
+            "base_contract_id": str(c_xyz_id),
+            "title": "Org B Draft From XYZ",
+            "agency_legal_name": "Beta Mountain Co",
+            "monthly_rent": "5250.00",
+            "initial_status": "draft",
+        },
+        follow_redirects=True,
+    )
+    with app.app_context(), tenant_context(org_b.id):
+        draft_b = AgencyContract.query.filter_by(organization_id=org_b.id, title="Org B Draft From XYZ").first()
+        assert draft_b is not None
+        assert draft_b.status == "draft"
+        draft_b_id = draft_b.id
+
+    # 4. Open Word Editor, download .docx, then edit clauses & Convert to PDF & Send
+    ed_get = client_platform.get(f"/platform/contracts/{draft_b_id}/edit")
+    assert ed_get.status_code == 200
+    assert b"XYZ CLAUSE:" in ed_get.data
+
+    docx_plat = client_platform.get(f"/platform/contracts/{draft_b_id}/docx")
+    assert docx_plat.status_code == 200
+    assert docx_plat.data.startswith(b"PK")
+
+    ed_post = client_platform.post(
+        f"/platform/contracts/{draft_b_id}/edit",
+        data={
+            "title": "Org B Draft From XYZ",
+            "subscription_tier": "enterprise",
+            "billing_mode": "plan",
+            "billing_cycle": "monthly",
+            "monthly_rent": "5400.00",
+            "agency_legal_name": "Beta Mountain Holdings Pvt Ltd",
+            "commercial_terms": "FINAL WORD CLAUSE: {{ agency_legal_name }} locked at INR {{ monthly_rent }}.",
+            "workflow_action": "convert_and_send",
+        },
+        follow_redirects=True,
+    )
+    assert ed_post.status_code == 200
+    assert b"FINAL WORD CLAUSE:" in ed_post.data
+
+    # 5. Agency B Admin can download .docx and PDF, while Org A Admin gets 404 & host barrier holds
+    with client_b.session_transaction() as sess:
+        sess["_user_id"] = str(admin_b_id)
+    docx_b = client_b.get(f"/admin/platform-connect/contracts/{draft_b_id}/docx")
+    assert docx_b.status_code == 200
+    assert docx_b.data.startswith(b"PK")
+
+    with client_a.session_transaction() as sess:
+        sess["_user_id"] = str(admin_a_id)
+    assert client_a.get(f"/admin/platform-connect/contracts/{draft_b_id}/docx").status_code == 404
+    assert client_a.get(f"/platform/contracts/{draft_b_id}/edit").status_code == 404
+    assert client_a.get(f"/platform/contracts/{draft_b_id}/docx").status_code == 404
+
+    # 6. Extract Word (.docx), upload Word contract into Master Base, & clone active contract as new draft
+    from io import BytesIO
+    from app.services import contract_connect_service as ccs
+
+    with app.app_context(), tenant_context(org_b.id):
+        sample_docx_bytes = ccs.render_master_template_docx()
+
+    ext_resp = client_platform.post(
+        "/platform/contracts/extract-docx",
+        data={"clauses_docx": (BytesIO(sample_docx_bytes), "base_clauses.docx")},
+        content_type="multipart/form-data",
+    )
+    assert ext_resp.status_code == 200
+    assert ext_resp.get_json()["ok"] is True
+
+    master_dl = client_platform.get("/platform/contracts/master-template/docx")
+    assert master_dl.status_code == 200
+    assert master_dl.data.startswith(b"PK")
+
+    master_up = client_platform.post(
+        "/platform/contracts",
+        data={
+            "form_kind": "master_template",
+            "master_action": "save",
+            "master_clauses_docx": (BytesIO(sample_docx_bytes), "master_override.docx"),
+        },
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert master_up.status_code == 200
+
+    row_word_up = client_platform.post(
+        f"/platform/organizations/{org_b.id}/contracts/{draft_b_id}/action",
+        data={
+            "action": "upload_word",
+            "next": "contracts",
+            "clauses_docx": (BytesIO(sample_docx_bytes), "contract_word.docx"),
+        },
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert row_word_up.status_code == 200
+
+    uploaded_dl = client_platform.get(f"/platform/contracts/{draft_b_id}/docx?kind=uploaded")
+    assert uploaded_dl.status_code == 200
+    assert uploaded_dl.data == sample_docx_bytes
+
+    clone_resp = client_platform.post(
+        f"/platform/contracts/{c_xyz_id}/edit",
+        data={
+            "title": "Org A Amended Draft",
+            "subscription_tier": "enterprise",
+            "billing_mode": "plan",
+            "billing_cycle": "monthly",
+            "monthly_rent": "4200.00",
+            "commercial_terms": "AMENDED CLAUSE: {{ agency_legal_name }} pays INR {{ monthly_rent }}.",
+            "workflow_action": "clone_draft",
+        },
+        follow_redirects=True,
+    )
+    assert clone_resp.status_code == 200
+    assert b"AMENDED CLAUSE:" in clone_resp.data
+
+
+def test_platform_connect_side_drawer_and_standalone_chat(
+    app, client_platform, client_a, platform_admin, org_a, make_user
+):
+    with app.app_context(), tenant_context(org_a.id):
+        adm = make_user(org_a, role="admin", email="drawer_adm@example.com")
+        adm_id = adm.id
+        db.session.commit()
+
+    with client_platform.session_transaction() as sess:
+        sess["platform_admin_id"] = str(platform_admin.id)
+
+    # 1. Global side drawer present on dashboard & sidebar includes Agency Connect Chat link
+    dash = client_platform.get("/platform/dashboard")
+    assert dash.status_code == 200
+    assert b"pfConnectSideDrawer" in dash.data
+    assert b"Agency Side Chat" in dash.data
+    assert b"/platform/connect" in dash.data
+
+    # 2. Dedicated /platform/connect page & ?embed=1 side-panel frame both render cleanly
+    standalone = client_platform.get("/platform/connect")
+    assert standalone.status_code == 200
+    assert b"Agency Connect &amp; Issue Chat" in standalone.data
+
+    embed = client_platform.get("/platform/connect?embed=1")
+    assert embed.status_code == 200
+    assert b"Agency Connect &amp; Issue Resolution Chat" in embed.data
+    assert b'name="next" value="connect_embed"' in embed.data
+
+    # 3. Starting thread from embed drawer redirects back inside ?embed=1 preserving thread_id
+    th_post = client_platform.post(
+        "/platform/connect?embed=1",
+        data={
+            "organization_id": str(org_a.id),
+            "subject": "Side Drawer Issue Check",
+            "category": "technical_issue",
+            "priority": "urgent",
+            "message": "Investigating from side panel",
+            "next": "connect_embed",
+            "embed": "1",
+        },
+        follow_redirects=False,
+    )
+    assert th_post.status_code == 302
+    assert "/platform/connect" in th_post.headers["Location"]
+    assert "embed=1" in th_post.headers["Location"]
+    assert "thread_id=" in th_post.headers["Location"]
+
+    # 4. Tenant host barrier returns 404 on /platform/connect
+    with client_a.session_transaction() as sess:
+        sess["_user_id"] = str(adm_id)
+    assert client_a.get("/platform/connect").status_code == 404

@@ -32,6 +32,15 @@ class TrekDeparture(TenantScopedMixin, db.Model):
     available_slots = db.Column(db.Integer, nullable=False, default=10)
     price_override = db.Column(db.Numeric(10, 2), nullable=True)
     status = db.Column(db.String(20), nullable=False, default="open", index=True)
+    attendance_window_enabled = db.Column(db.Boolean, nullable=False, default=False)
+    attendance_window_start = db.Column(db.DateTime(timezone=True), nullable=True)
+    attendance_window_end = db.Column(db.DateTime(timezone=True), nullable=True)
+    attendance_permitted_by_user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    attendance_permitted_at = db.Column(db.DateTime(timezone=True), nullable=True)
     created_at = db.Column(
         db.DateTime(timezone=True),
         nullable=False,

@@ -1,0 +1,111 @@
+{% extends "shared/base.html" %}
+{% from "shared/_badge_macros.html" import status_badge %}
+{% block title %}Attendance — {{ trek.name }} ({{ departure.batch_label or departure.start_date.strftime('%d %b %Y') }}){% endblock %}
+{% block shell %}{% if layout %}{% include layout %}{% else %}{{ super() }}{% endif %}{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-3">
+  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <div>
+      <a href="{{ back_url }}" class="text-decoration-none text-muted small">&larr; Back</a>
+      <h2 class="fw-bold mb-1 mt-1">{{ trek.name }} — Departure Attendance Roll Call</h2>
+      <p class="text-muted mb-0">
+        Batch: <strong>{{ departure.batch_label or 'Scheduled Batch' }}</strong> &bull;
+        Departure Date: <strong>{{ departure.start_date.strftime('%d %b %Y') }}</strong> &rarr; {{ departure.end_date.strftime('%d %b %Y') }}
+      </p>
+    </div>
+    <div class="d-flex gap-2">
+      <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2">Present: {{ summary.present }}</span>
+      <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-3 py-2">Absent: {{ summary.absent }}</span>
+      <span class="badge bg-secondary-subtle text-dark border px-3 py-2">Pending: {{ summary.pending }}</span>
+    </div>
+  </div>
+
+  <!-- Departure-Day & Agency Admin Window Gate Banner -->
+  <div class="alert {{ 'alert-success' if window_info.allowed else 'alert-warning' }} d-flex align-items-start gap-2 mb-4">
+    <i class="bi {{ 'bi-unlock-fill' if window_info.allowed else 'bi-lock-fill' }} fs-5 mt-1"></i>
+    <div>
+      <strong>{{ 'Attendance Window OPEN' if window_info.allowed else 'Attendance Window LOCKED' }}:</strong>
+      <span>{{ window_info.reason }}</span>
+      {% if departure.attendance_window_start and departure.attendance_window_end %}
+        <div class="small text-muted mt-1">
+          Permitted departure-day window: {{ departure.attendance_window_start.strftime('%Y-%m-%d %H:%M UTC') }} &ndash; {{ departure.attendance_window_end.strftime('%H:%M UTC') }}
+          ({{ 'Enabled by Agency Admin' if departure.attendance_window_enabled else 'Disabled by Agency Admin' }})
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card shadow-sm">
+    <div class="card-header bg-white py-3 fw-bold">
+      Booked Trekkers &amp; Participants ({{ bookings|length }} reservation{{ 's' if bookings|length != 1 else '' }})
+    </div>
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0 small">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">Booking #</th>
+            <th>Lead Trekker</th>
+            <th>Party Members ({{ bookings|sum(attribute='slot_count') if bookings else 0 }})</th>
+            <th>Booking Status</th>
+            <th>Attendance</th>
+            <th>Marked At / Note</th>
+            <th class="pe-3">Mark Attendance</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for b in bookings %}
+          <tr>
+            <td class="ps-3"><code>#{{ b.id }}</code></td>
+            <td>
+              <div class="fw-semibold">{{ b.user.name if b.user else 'Trekker' }}</div>
+              <div class="text-muted">{{ b.user.email if b.user else '' }}</div>
+            </td>
+            <td>
+              {% if b.participants %}
+                {% for p in b.participants %}
+                  <span class="badge bg-light text-dark border me-1">{{ p.name }}{% if p.age %} ({{ p.age }}){% endif %}</span>
+                {% endfor %}
+              {% else %}
+                {{ b.slot_count }} slot(s)
+              {% endif %}
+            </td>
+            <td>{{ status_badge(b.status, "booking") }}</td>
+            <td>
+              {% if b.attendance_status == 'present' %}
+                <span class="badge bg-success">PRESENT (Verified)</span>
+              {% elif b.attendance_status == 'absent' %}
+                <span class="badge bg-danger">ABSENT (No-Show)</span>
+              {% else %}
+                <span class="badge bg-secondary">PENDING</span>
+              {% endif %}
+            </td>
+            <td>
+              {% if b.attendance_marked_at %}
+                <div>{{ b.attendance_marked_at.strftime('%Y-%m-%d %H:%M UTC') }}</div>
+              {% else %}
+                <span class="text-muted">&mdash;</span>
+              {% endif %}
+              {% if b.attendance_note %}
+                <div class="text-muted">{{ b.attendance_note }}</div>
+              {% endif %}
+            </td>
+            <td class="pe-3">
+              <form method="POST" action="{{ post_url }}" class="d-flex flex-wrap gap-1 align-items-center">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <input type="hidden" name="booking_id" value="{{ b.id }}"/>
+                <input type="text" name="note" value="{{ b.attendance_note or '' }}" placeholder="Check-in note" class="form-control form-control-sm" style="width: 130px;" {{ 'disabled' if not window_info.allowed else '' }}>
+                <button type="submit" name="attendance_status" value="present" class="btn btn-sm btn-success" {{ 'disabled' if not window_info.allowed else '' }}>Present</button>
+                <button type="submit" name="attendance_status" value="absent" class="btn btn-sm btn-outline-danger" {{ 'disabled' if not window_info.allowed else '' }}>Absent</button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" class="text-center py-4 text-muted">No confirmed or booked trekkers on this departure batch yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}

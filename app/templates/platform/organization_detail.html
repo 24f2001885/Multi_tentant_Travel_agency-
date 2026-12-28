@@ -426,11 +426,31 @@
     <div class="collapse mb-4" id="newContractCollapse">
       <div class="border rounded p-3 bg-light">
         <h6 class="fw-bold mb-3">New Agency &harr; Platform Contract</h6>
-        <form method="POST" action="{{ url_for('platform.organization_create_contract', id=org.id) }}" enctype="multipart/form-data" class="row g-3">
+        <form method="POST" id="orgCreateContractForm" action="{{ url_for('platform.organization_create_contract', id=org.id) }}" enctype="multipart/form-data" class="row g-3">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+          <input type="hidden" name="organization_id" value="{{ org.id }}"/>
+          <div class="col-md-6">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <label class="form-label small fw-semibold mb-0">Base Contract / Clauses Source</label>
+              <button type="button" id="orgEditBaseBtn" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold">
+                <i class="bi bi-pencil-square me-1"></i>Edit Base Clauses
+              </button>
+            </div>
+            <select name="base_contract_id" id="orgBaseContractSelect" class="form-select form-select-sm">
+              <option value="">Master Default Clauses (Standard)</option>
+              {% for bc in base_contracts %}
+                <option value="{{ bc.id }}">{{ bc.contract_number }} — {{ bc.organization.name if bc.organization else 'Agency' }} ({{ bc.subscription_tier|title }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Upload Word Contract (.docx)</label>
+            <input type="file" name="clauses_docx" id="orgClausesDocxInput" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="form-control form-control-sm">
+            <div class="form-text" id="orgClausesDocxStatus">Selecting a <code>.docx</code> file loads its clauses into the editor below immediately.</div>
+          </div>
           <div class="col-md-5">
             <label class="form-label small fw-semibold">Contract Title</label>
-            <input type="text" name="title" class="form-control form-control-sm" value="{{ (org.subscription_tier or 'enterprise')|title }} SaaS &amp; Revenue Agreement" required>
+            <input type="text" name="title" id="orgContractTitle" class="form-control form-control-sm" value="{{ (org.subscription_tier or 'enterprise')|title }} SaaS &amp; Revenue Agreement" required>
           </div>
           <div class="col-md-2">
             <label class="form-label small fw-semibold">Plan Tier</label>
@@ -522,15 +542,22 @@
           <div class="col-md-2">
             <label class="form-label small fw-semibold">Action Status</label>
             <select name="initial_status" class="form-select form-select-sm">
-              <option value="pending_acceptance" selected>Send for Agency Sign-Off</option>
+              <option value="draft" selected>Save Word Draft (Edit &rarr; PDF Later)</option>
+              <option value="pending_acceptance">Convert PDF &amp; Send for Sign-Off</option>
               <option value="active">Activate Immediately</option>
-              <option value="draft">Save as Draft</option>
             </select>
           </div>
 
           <div class="col-md-8">
-            <label class="form-label small fw-semibold">Pre-Written Commercial Clauses &amp; Terms <span class="text-muted fw-normal">(Field variables auto-fill for {{ org.name }})</span></label>
-            <textarea name="commercial_terms" rows="4" class="form-control form-control-sm font-monospace">{{ master_clauses_template }}</textarea>
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <label class="form-label small fw-semibold mb-0">Word Agreement Clauses &amp; Terms <span class="text-muted fw-normal">(Field variables auto-fill for {{ org.name }})</span></label>
+              <button type="button" id="orgPreviewClausesBtn" class="btn btn-sm btn-outline-info">Preview Word Text &rarr;</button>
+            </div>
+            <textarea name="commercial_terms" id="orgContractClauses" rows="4" class="form-control form-control-sm font-monospace">{{ master_clauses_template }}</textarea>
+            <div id="orgPreviewResultWrap" class="mt-2 d-none">
+              <div class="small fw-semibold text-primary mb-1">Live Tailored Preview:</div>
+              <pre id="orgPreviewResultBox" class="bg-white border rounded p-2 small mb-0" style="white-space: pre-wrap; max-height: 200px; overflow-y: auto;"></pre>
+            </div>
           </div>
           <div class="col-md-4 d-flex flex-column justify-content-end gap-1">
             <div class="form-check">
@@ -546,6 +573,123 @@
         </form>
       </div>
     </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const presets = {{ base_contract_presets | tojson }};
+  const masterClauses = {{ master_clauses_template | tojson }};
+  const baseSel = document.getElementById('orgBaseContractSelect');
+  const editBaseBtn = document.getElementById('orgEditBaseBtn');
+  const clausesEl = document.getElementById('orgContractClauses');
+  const formEl = document.getElementById('orgCreateContractForm');
+  const previewBtn = document.getElementById('orgPreviewClausesBtn');
+  const previewWrap = document.getElementById('orgPreviewResultWrap');
+  const previewBox = document.getElementById('orgPreviewResultBox');
+  const docxInput = document.getElementById('orgClausesDocxInput');
+  const docxStatus = document.getElementById('orgClausesDocxStatus');
+
+  function syncOrgEditBaseButton() {
+    if (!editBaseBtn || !baseSel) return;
+    if (baseSel.value) {
+      editBaseBtn.innerHTML = '<i class="bi bi-pencil-square me-1"></i>Edit Selected Base';
+    } else {
+      editBaseBtn.innerHTML = '<i class="bi bi-pencil-square me-1"></i>Edit Base Clauses';
+    }
+  }
+  if (editBaseBtn && baseSel) {
+    editBaseBtn.addEventListener('click', function() {
+      if (baseSel.value) {
+        window.location.href = "/platform/contracts/" + encodeURIComponent(baseSel.value) + "/edit";
+      } else {
+        window.location.href = "{{ url_for('platform.platform_contracts') }}#master-base-clauses";
+      }
+    });
+    syncOrgEditBaseButton();
+  }
+
+  async function refreshOrgPreview() {
+    if (!formEl) return;
+    const fd = new FormData(formEl);
+    fd.delete('clauses_docx');
+    fd.delete('signed_pdf');
+    try {
+      const resp = await fetch("{{ url_for('platform.platform_contract_preview_clauses') }}", {
+        method: 'POST',
+        body: fd,
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      const data = await resp.json();
+      if (previewWrap) previewWrap.classList.remove('d-none');
+      if (previewBox) previewBox.textContent = data.ok ? data.rendered_text : ('Error: ' + (data.error || 'Preview failed'));
+    } catch (e) {
+      if (previewWrap) previewWrap.classList.remove('d-none');
+      if (previewBox) previewBox.textContent = 'Preview request failed.';
+    }
+  }
+
+  if (baseSel && formEl) {
+    baseSel.addEventListener('change', function() {
+      syncOrgEditBaseButton();
+      if (!baseSel.value) {
+        if (clausesEl) clausesEl.value = masterClauses;
+        return;
+      }
+      const picked = presets.find(p => p.id === baseSel.value);
+      if (!picked) return;
+      if (clausesEl) clausesEl.value = picked.commercial_terms || masterClauses;
+      const setField = (name, val) => {
+        const el = formEl.querySelector('[name="' + name + '"]');
+        if (el && val !== undefined) el.value = val;
+      };
+      setField('title', picked.title);
+      setField('subscription_tier', picked.subscription_tier);
+      setField('billing_mode', picked.billing_mode);
+      setField('billing_cycle', picked.billing_cycle);
+      setField('monthly_rent', picked.monthly_rent);
+      setField('feature_addon_fee', picked.feature_addon_fee);
+      setField('setup_fee', picked.setup_fee);
+      setField('platform_commission_pct', picked.platform_commission_pct);
+      setField('monthly_quota_units', picked.monthly_quota_units);
+      setField('payment_due_day', picked.payment_due_day);
+      setField('sla_uptime_pct', picked.sla_uptime_pct);
+      setField('notice_period_days', picked.notice_period_days);
+    });
+  }
+  if (previewBtn && formEl) {
+    previewBtn.addEventListener('click', refreshOrgPreview);
+  }
+  if (docxInput && clausesEl && formEl) {
+    docxInput.addEventListener('change', async function() {
+      const file = docxInput.files && docxInput.files[0];
+      if (!file) return;
+      if (docxStatus) docxStatus.textContent = 'Extracting clauses from "' + file.name + '"...';
+      const fd = new FormData();
+      const csrfInput = formEl.querySelector('input[name="csrf_token"]');
+      if (csrfInput) fd.append('csrf_token', csrfInput.value);
+      fd.append('clauses_docx', file);
+      try {
+        const resp = await fetch("{{ url_for('platform.platform_contract_extract_docx') }}", {
+          method: 'POST',
+          body: fd,
+          headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        const data = await resp.json();
+        if (data.ok) {
+          clausesEl.value = data.clauses_text;
+          if (docxStatus) {
+            docxStatus.innerHTML = '<span class="text-success fw-semibold">Loaded Word contract: ' + data.filename + '</span>';
+          }
+          refreshOrgPreview();
+        } else if (docxStatus) {
+          docxStatus.innerHTML = '<span class="text-danger">' + (data.error || 'Could not read Word file.') + '</span>';
+        }
+      } catch (err) {
+        if (docxStatus) docxStatus.innerHTML = '<span class="text-danger">Failed to extract Word (.docx) clauses.</span>';
+      }
+    });
+  }
+});
+</script>
 
     <h6 class="fw-bold mb-2">Contract Ledger</h6>
     <div class="table-responsive">
@@ -578,6 +722,11 @@
             </td>
             <td>
               <div class="d-flex flex-wrap gap-1 mb-1">
+                <a href="{{ url_for('platform.platform_contract_edit', contract_id=c.id) }}" class="btn btn-sm btn-outline-info">Edit Clauses / Word</a>
+                <a href="{{ url_for('platform.platform_contract_docx', contract_id=c.id) }}" class="btn btn-sm btn-outline-secondary">Word (.docx)</a>
+                {% if c.uploaded_docx_path %}
+                  <a href="{{ url_for('platform.platform_contract_docx', contract_id=c.id, kind='uploaded') }}" class="btn btn-sm btn-outline-primary">DL Uploaded Word</a>
+                {% endif %}
                 <a href="{{ url_for('platform.platform_contract_pdf', contract_id=c.id, inline=1) }}" target="_blank" class="btn btn-sm btn-outline-primary">View PDF</a>
                 <a href="{{ url_for('platform.platform_contract_pdf', contract_id=c.id) }}" class="btn btn-sm btn-outline-secondary">Download PDF</a>
                 {% if c.signing_link_url %}
@@ -615,6 +764,12 @@
                 <input type="url" name="signing_link_url" value="{{ c.signing_link_url or '' }}" placeholder="https://sign-link..." class="form-control form-control-sm" style="width: 155px;">
                 <input type="file" name="signed_pdf" accept=".pdf,application/pdf" class="form-control form-control-sm" style="width: 155px;">
                 <button type="submit" class="btn btn-sm btn-outline-secondary">Save Link/PDF</button>
+              </form>
+              <form method="POST" action="{{ url_for('platform.organization_contract_action', id=org.id, contract_id=c.id) }}" enctype="multipart/form-data" class="d-flex flex-wrap gap-1 align-items-center mt-1">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <input type="hidden" name="action" value="upload_word"/>
+                <input type="file" name="clauses_docx" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="form-control form-control-sm" style="width: 195px;" required>
+                <button type="submit" class="btn btn-sm btn-outline-primary">Upload Word (.docx)</button>
               </form>
             </td>
           </tr>

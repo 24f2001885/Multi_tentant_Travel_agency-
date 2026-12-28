@@ -39,6 +39,14 @@ class Booking(TenantScopedMixin, db.Model):
     cancelled_by = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
     refund_percentage_applied = db.Column(db.Numeric(5, 2), nullable=True)
     coupon_id = db.Column(sa.UUID(as_uuid=True), db.ForeignKey("coupons.id"), nullable=True)
+    attendance_status = db.Column(db.String(20), nullable=False, default="pending")
+    attendance_marked_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    attendance_marked_by_user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    attendance_note = db.Column(db.String(255), nullable=True)
 
     @property
     def total_amount(self):
@@ -104,6 +112,10 @@ class Booking(TenantScopedMixin, db.Model):
             "cancellation_reason IS NULL OR cancellation_reason IN ('customer_requested', 'staff_force_cancel', 'payment_failed', 'identity_verification_failed')",
             name="check_valid_cancellation_reason",
         ),
+        db.CheckConstraint(
+            "attendance_status IN ('pending', 'present', 'absent')",
+            name="check_valid_attendance_status",
+        ),
         # DB-level duplicate-booking guard (partial unique index supporting both SQLite and Postgres)
         db.Index(
             "ix_unique_active_booking",
@@ -120,6 +132,7 @@ class Booking(TenantScopedMixin, db.Model):
     organization = db.relationship("Organization", foreign_keys="[Booking.organization_id]", lazy=True)
     user = db.relationship("User", foreign_keys=[user_id], back_populates="bookings", lazy=True)
     trek = db.relationship("Trek", back_populates="bookings", lazy=True)
+    departure = db.relationship("TrekDeparture", foreign_keys=[departure_id], lazy=True)
     payments = db.relationship(
         "Payment",
         back_populates="booking",

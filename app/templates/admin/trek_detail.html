@@ -22,6 +22,9 @@
       <a href="{{ url_for('admin.trek_edit', trek_id=trek.id, tab='gallery') }}" class="btn btn-outline-primary">
         <i class="bi bi-images me-1"></i> Photos
       </a>
+      <a href="{{ url_for('admin.trek_departures', trek_ref=trek.id) }}" class="btn btn-outline-dark">
+        <i class="bi bi-calendar3 me-1"></i> Departures &amp; Attendance
+      </a>
     </div>
   </div>
 </div>

@@ -46,7 +46,7 @@ def test_review_gating_and_submission(app, org_a, make_user):
             total_amount=15000.0,
             status="booked",
         )
-        # Completed booking
+        # Completed booking marked Present (verified attendee)
         b_completed = Booking(
             organization_id=org_a.id,
             trek_id=trek.id,
@@ -54,13 +54,28 @@ def test_review_gating_and_submission(app, org_a, make_user):
             slot_count=1,
             total_amount=15000.0,
             status="completed",
+            attendance_status="present",
         )
-        db.session.add_all([b_booked, b_completed])
+        # Completed booking marked Absent (no-show cannot review)
+        b_absent = Booking(
+            organization_id=org_a.id,
+            trek_id=trek.id,
+            user_id=u2.id,
+            slot_count=1,
+            total_amount=15000.0,
+            status="completed",
+            attendance_status="absent",
+        )
+        db.session.add_all([b_booked, b_completed, b_absent])
         db.session.commit()
 
-        # 1. Reviewing an uncompleted booking fails
+        # 1. Reviewing an uncompleted/unattended booking fails
         with pytest.raises(ReviewNotAllowedError):
             review_service.create_review(u1, b_booked, rating=5, comment="Great trip")
+
+        # 1b. Absent (no-show) booking cannot review even if completed
+        with pytest.raises(ReviewNotAllowedError):
+            review_service.create_review(u2, b_absent, rating=4, comment="Didn't attend")
 
         # 2. Someone else reviewing u1's completed booking fails
         with pytest.raises(ReviewNotAllowedError):
@@ -101,8 +116,8 @@ def test_average_rating_and_listing(app, org_a, make_user):
         db.session.add(trek)
         db.session.flush()
 
-        b1 = Booking(organization_id=org_a.id, trek_id=trek.id, user_id=u1.id, slot_count=1, total_amount=20000.0, status="completed")
-        b2 = Booking(organization_id=org_a.id, trek_id=trek.id, user_id=u2.id, slot_count=1, total_amount=20000.0, status="completed")
+        b1 = Booking(organization_id=org_a.id, trek_id=trek.id, user_id=u1.id, slot_count=1, total_amount=20000.0, status="completed", attendance_status="present")
+        b2 = Booking(organization_id=org_a.id, trek_id=trek.id, user_id=u2.id, slot_count=1, total_amount=20000.0, status="completed", attendance_status="present")
         db.session.add_all([b1, b2])
         db.session.commit()
 

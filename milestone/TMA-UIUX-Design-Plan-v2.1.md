@@ -100,10 +100,17 @@
 2. Google OAuth preserves originating tenant host in `state` and routes incomplete users through `/complete-account`.
 3. Seeded default-credential accounts (`PlatformAdmin`, Tenant `Admin`, and newly created admins) land on `/forced-password-change` (`must_reset_password=True`) on first login (P15).
 
-### 4.2 Core Transaction Flow (Departure Batch Selection + Group Booking + Split Payment + Waitlist)
-1. Visitor opens Trek Detail → selects a **TrekDeparture** batch (date range, available slots, price/override) → taps **Book Now**.
-2. Group Booking Review collects participants, applies live AJAX coupon validation, verifies current `PolicyAcceptance`, and locks the `trek_departures` row via `SELECT ... FOR UPDATE`.
-3. On Razorpay confirmation/Route split: departure slots decrement atomically, GST invoice PDF generates (with optional watermark), and waitlist FIFO promotion triggers on any departure slot release.
+### 4.2 Core Transaction Flow (Departure Batch Selection + Comments + Attendance Gate + Verified Reviews)
+1. Visitor opens Trek Detail → sees all **Scheduled Departure Batches** (`1 Jan`, `15 Feb`, etc., with dates, remaining slots, and price override) → selects a batch (`Book This Date`) or chooses batch in Group Booking Review (`/trekker/treks/<id>/book?departure_id=...`).
+2. Group Booking Review dynamically updates per-person price, remaining slots, and AJAX coupon discount for the chosen batch and locks `trek_departures` via `SELECT ... FOR UPDATE`.
+3. Once a trip is booked, **Booked Trekkers Comment & Prep Discussion** (`#booked-comments`) unlocks for pre-trip questions and guide responses.
+4. On the **departure date**, Agency Admin enables the departure's **Attendance Window** (`start_time`–`end_time`) and staff (`departures.mark_attendance`) opens **Attendance Roll Call** (`/staff/treks/<id>/departures/<dep_id>/attendance`) to mark booked trekkers `Present` or `Absent` (locked outside the permitted departure-day window).
+5. **Verified Attendee Reviews & Photos (`#reviews`)** unlocks exclusively for trekkers marked **`Present`**, while `Pending` and `Absent` reservations see clear lock status and cannot post reviews or trail images.
+
+### 4.7 Future Departure & Attendance UX Roadmap (P33+)
+- **Boarding QR Pass Modal:** Embedded QR/PIN card in Booking Detail scanned by Staff inside the attendance sheet.
+- **Per-Participant Check-In Drawer:** Toggle individual party members `Present` / `Absent` and tag individual trip photos per member.
+- **Batch Memory Album & Completion Certificate:** Downloadable branded expedition certificate PDF and curated photo reel unlocked post-attendance.
 
 ### 4.3 Sender Identity Verification & Sandboxed Campaign Dispatch (P16–P18)
 1. Tenant Admin requests a `TenantSenderIdentity` (email domain, SMS number, or Meta WABA/Phone ID) + encrypted credentials → Platform Admin verifies ownership (OTP / SPF-DKIM / Meta API) and marks `verified`.

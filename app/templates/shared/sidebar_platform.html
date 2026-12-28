@@ -26,6 +26,12 @@
       </a>
     </li>
     <li class="nav-item mb-1">
+      <a href="{{ url_for('platform.platform_connect') }}" class="nav-link text-white {{ 'active' if request.endpoint and 'platform_connect' in request.endpoint else '' }}" style="{{ 'background-color: var(--platform-accent, #7C3AED);' if request.endpoint and 'platform_connect' in request.endpoint else '' }}">
+        <i class="bi bi-whatsapp me-2"></i>
+        Agency Connect Chat
+      </a>
+    </li>
+    <li class="nav-item mb-1">
       <a href="{{ url_for('platform.sender_identities') }}" class="nav-link text-white {{ 'active' if 'sender_identit' in request.endpoint else '' }}" style="{{ 'background-color: var(--platform-accent, #7C3AED);' if 'sender_identit' in request.endpoint else '' }}">
         <i class="bi bi-broadcast-pin me-2"></i>
         Sender Identities

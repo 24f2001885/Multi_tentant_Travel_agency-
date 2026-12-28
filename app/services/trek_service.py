@@ -2,9 +2,12 @@
 Trek inventory and lifecycle management service (TDR v2 §5.6).
 """
 
+import logging
 from typing import List, Optional
 from app.extensions import db
 from app.models import Trek
+
+logger = logging.getLogger(__name__)
 
 
 class InvalidTransitionError(Exception):
@@ -60,13 +63,14 @@ def complete_trek_bookings(trek: Trek) -> int:
     count = 0
     from app.services import notification_service
     for booking in trek.bookings:
-        if booking.status == "booked":
+        if booking.status in ("booked", "confirmed"):
             booking.status = "completed"
             count += 1
-            try:
-                notification_service.send_review_request_email(booking)
-            except Exception:
-                pass
+            if getattr(booking, "attendance_status", "pending") == "present":
+                try:
+                    notification_service.send_review_request_email(booking)
+                except Exception as exc:
+                    logger.warning("Review request email failed for booking %s: %s", booking.id, exc)
     return count
 
 

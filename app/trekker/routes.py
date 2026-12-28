@@ -50,16 +50,23 @@ def dashboard():
 @role_required("trekker")
 def trek_detail(trek_id):
     trek = db.get_or_404(Trek, trek_id)
-    can_book = trek.status == "open" and trek.available_slots > 0
-    from app.services import itinerary_service, review_service
+    from app.services import departure_service, itinerary_service, review_service
+
+    departures = departure_service.list_departures_for_trek(trek.id, trek.organization_id)
+    open_departures = [d for d in departures if d.status == "open" and int(d.available_slots or 0) > 0]
+    can_book = trek.status == "open" and (len(open_departures) > 0 or trek.available_slots > 0)
     itinerary = itinerary_service.get_itinerary(trek)
     avg_rating, review_count = review_service.average_rating(trek)
     reviews_page = review_service.list_reviews(trek, page=1, per_page=10)
     can_review, user_booking, review_reason = review_service.user_can_review_trek(current_user, trek)
     existing_user_review = review_service.get_user_trek_review(current_user, trek)
+    can_comment, user_comment_booking, comment_reason = review_service.user_can_comment_trek(current_user, trek)
+    trip_comments = review_service.list_trek_comments(trek.id, trek.organization_id)
     return render_template(
         "trekker/trek_detail.html",
         trek=trek,
+        departures=departures,
+        open_departures=open_departures,
         itinerary=itinerary,
         avg_rating=avg_rating,
         review_count=review_count,
@@ -69,6 +76,10 @@ def trek_detail(trek_id):
         user_booking=user_booking,
         review_reason=review_reason,
         existing_user_review=existing_user_review,
+        can_comment=can_comment,
+        user_comment_booking=user_comment_booking,
+        comment_reason=comment_reason,
+        trip_comments=trip_comments,
     )
 
 
@@ -77,8 +88,32 @@ def trek_detail(trek_id):
 @role_required("trekker")
 def booking_review(trek_id):
     trek = db.get_or_404(Trek, trek_id)
+    from app.services import departure_service
+
+    departures = [
+        d
+        for d in departure_service.list_departures_for_trek(trek.id, trek.organization_id)
+        if d.status == "open" and int(d.available_slots or 0) > 0
+    ]
+    selected_departure = None
+    dep_raw = (request.args.get("departure_id") or "").strip()
+    if dep_raw:
+        try:
+            dep_uuid = uuid.UUID(dep_raw)
+            selected_departure = next((d for d in departures if d.id == dep_uuid), None)
+        except ValueError:
+            selected_departure = None
+    if selected_departure is None and departures:
+        selected_departure = departures[0]
+
     form = BookingForm()
-    return render_template("trekker/booking_review.html", trek=trek, form=form)
+    return render_template(
+        "trekker/booking_review.html",
+        trek=trek,
+        form=form,
+        departures=departures,
+        selected_departure=selected_departure,
+    )
 
 
 @trekker_bp.route("/treks/<hashid:trek_id>/validate-coupon", methods=["POST"])
@@ -89,13 +124,24 @@ def validate_coupon_ajax(trek_id):
     trek = db.get_or_404(Trek, trek_id)
     data = request.get_json(silent=True) or request.form
     code = (data.get("coupon_code") or "").strip()
+    dep_raw = (data.get("departure_id") or "").strip()
     try:
         slot_count = max(1, int(data.get("slot_count", 1)))
     except (ValueError, TypeError):
         slot_count = 1
 
+    unit_price = Decimal(str(trek.price))
+    if dep_raw:
+        try:
+            from app.models.trek_departure import TrekDeparture
+            dep = TrekDeparture.query.filter_by(id=uuid.UUID(dep_raw), trek_id=trek.id).first()
+            if dep is not None:
+                unit_price = dep.effective_price
+        except ValueError:
+            pass
+
     from app.services import coupon_service
-    base_amount = Decimal(str(trek.price)) * Decimal(str(slot_count))
+    base_amount = unit_price * Decimal(str(slot_count))
     try:
         coupon = coupon_service.validate_coupon(code, current_user, trek, base_amount)
         discount = coupon_service.compute_discount(coupon, base_amount)
@@ -144,10 +190,20 @@ def book(trek_id):
         TrekUnavailableError,
     )
 
+    dep_raw = (request.form.get("departure_id") or "").strip()
+    departure_uuid = None
+    if dep_raw:
+        try:
+            departure_uuid = uuid.UUID(dep_raw)
+        except ValueError:
+            flash("Invalid departure batch selected.", "danger")
+            return redirect(url_for("trekker.booking_review", trek_id=trek.id))
+
     try:
         booking = booking_service.initiate_booking(
             user_id=current_user.id,
             trek_id=trek.id,
+            departure_id=departure_uuid,
             participants=participants,
             coupon_code=coupon_code if coupon_code else None,
         )

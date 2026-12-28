@@ -135,6 +135,22 @@ def download_platform_contract_pdf(contract_id: uuid.UUID):
     )
 
 
+@admin_bp.route("/platform-connect/contracts/<uuid:contract_id>/docx", methods=["GET"])
+@login_required
+@role_required("admin")
+@protected_capability_required
+def download_platform_contract_docx(contract_id: uuid.UUID):
+    contract = AgencyContract.query.filter_by(id=contract_id, organization_id=g.organization.id).first_or_404()
+    if contract.status == "draft":
+        abort(404)
+    docx_bytes = contract_connect_service.render_contract_docx(contract, g.organization)
+    return Response(
+        docx_bytes,
+        mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="{contract.contract_number}.docx"'},
+    )
+
+
 @admin_bp.route("/platform-connect/contracts/<uuid:contract_id>/signed-pdf", methods=["POST"])
 @login_required
 @role_required("admin")

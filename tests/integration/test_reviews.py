@@ -43,6 +43,7 @@ def test_trek_completion_triggers_review_invitations(app, org_a, make_user):
             slot_count=2,
             total_price=28000.0,
             status="booked",
+            attendance_status="present",
         )
         db.session.add(booking)
         db.session.commit()
@@ -87,7 +88,7 @@ def test_review_submission_gating_and_duplicates(app, org_a, make_user, client_a
         db.session.add(trek)
         db.session.flush()
 
-        # Completed booking for Priya
+        # Completed booking marked Present for Priya
         booking_completed = Booking(
             organization_id=org_a.id,
             trek_id=trek.id,
@@ -95,6 +96,7 @@ def test_review_submission_gating_and_duplicates(app, org_a, make_user, client_a
             slot_count=1,
             total_price=7000.0,
             status="completed",
+            attendance_status="present",
         )
         db.session.add(booking_completed)
 
@@ -249,6 +251,7 @@ def test_direct_trek_review_and_photo_submission(app, org_a, make_user, client_a
             slot_count=1,
             total_price=6500.0,
             status="confirmed",
+            attendance_status="present",
         )
         db.session.add(booking1)
         db.session.commit()

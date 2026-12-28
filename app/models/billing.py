@@ -253,7 +253,7 @@ class PlatformSetting(db.Model):
 
     id = db.Column(db.Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     key = db.Column(db.String(80), nullable=False, unique=True, index=True)
-    value = db.Column(db.String(255), nullable=False, default="")
+    value = db.Column(db.Text, nullable=False, default="")
     value_type = db.Column(db.String(24), nullable=False, default="string")
     description = db.Column(db.String(255), nullable=True)
     updated_at = db.Column(

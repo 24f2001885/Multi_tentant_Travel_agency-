@@ -232,3 +232,102 @@ def test_prewritten_contract_clauses_variable_rendering_and_signed_pdf(app, org_
         loaded = contract_connect_service.load_contract_pdf_bytes(c, org_a, kind="signed")
         assert loaded.startswith(b"%PDF-1.4")
         assert c.signed_pdf_uploaded_by == "Director A"
+
+
+def test_contract_word_docx_roundtrip_draft_editing_and_base_contract(app, org_a, org_b, tmp_path, monkeypatch):
+    from io import BytesIO
+    import zipfile
+    from werkzeug.datastructures import FileStorage
+    from app.tenancy import tenant_bypass
+
+    monkeypatch.chdir(tmp_path)
+    with app.app_context():
+        with tenant_context(org_a.id):
+            c_xyz = contract_connect_service.create_contract(
+                org_a.id,
+                title="Agency A Custom XYZ",
+                agency_legal_name="Org A Legal LLP",
+                commercial_terms="CLAUSE XYZ: {{ agency_legal_name }} pays ₹{{ monthly_rent }} monthly.",
+                monthly_rent=Decimal("3100.00"),
+                initial_status="active",
+            )
+            c_xyz_id = c_xyz.id
+            db.session.commit()
+
+        with tenant_context(org_b.id):
+            c_abx = contract_connect_service.create_contract(
+                org_b.id,
+                title="Agency B Custom ABX",
+                agency_legal_name="Org B Expeditions Pvt Ltd",
+                commercial_terms="CLAUSE ABX: {{ agency_legal_name }} operates under special ABXSLA.",
+                monthly_rent=Decimal("6200.00"),
+                initial_status="active",
+            )
+            assert "ABXSLA" in contract_connect_service.render_contract_clauses(c_abx, org_b)
+            db.session.commit()
+
+        with tenant_bypass():
+            # Platform plane: create draft for Org B using Org A's XYZ contract as Base Contract
+            draft_b = contract_connect_service.create_contract(
+                org_b.id,
+                title="Org B From Base XYZ",
+                base_contract_id=c_xyz_id,
+                agency_legal_name="Org B Inherited Legal Name",
+                monthly_rent=Decimal("5500.00"),
+                initial_status="draft",
+            )
+            rendered_preview = contract_connect_service.render_contract_clauses(draft_b, org_b)
+            assert "CLAUSE XYZ" in rendered_preview
+            assert "Org B Inherited Legal Name" in rendered_preview
+            assert "5500.00" in rendered_preview
+
+            # Render initial PDF then edit Word draft -> must clear pdf_path and export valid .docx
+            contract_connect_service.render_contract_pdf(draft_b, org_b)
+            assert draft_b.pdf_path is not None
+
+            docx_bytes = contract_connect_service.render_contract_docx(draft_b, org_b)
+            assert docx_bytes.startswith(b"PK")
+            with zipfile.ZipFile(BytesIO(docx_bytes), "r") as zf:
+                assert "word/document.xml" in zf.namelist()
+                xml_txt = zf.read("word/document.xml").decode("utf-8")
+                assert "CLAUSE XYZ" in xml_txt
+
+            # Upload modified Word .docx back into clauses extractor
+            docx_upload = FileStorage(stream=BytesIO(docx_bytes), filename="edited.docx")
+            extracted = contract_connect_service.extract_docx_clauses_text(docx_upload)
+            assert "TMA PLATFORM - COMMERCIAL AGENCY AGREEMENT" in extracted
+
+            updated = contract_connect_service.update_draft_contract(
+                draft_b.id,
+                org_b.id,
+                commercial_terms="CLAUSE XYZ-FINAL: {{ agency_legal_name }} adjusted rate ₹{{ monthly_rent }}.",
+                monthly_rent=Decimal("5800.00"),
+            )
+            assert updated.pdf_path is None
+            preview_txt = contract_connect_service.preview_contract_clauses_text(
+                "PREVIEW: {{ agency_legal_name }} | ₹{{ monthly_rent }}",
+                org_b,
+                agency_legal_name="Preview Corp",
+                monthly_rent=Decimal("7100.00"),
+            )
+            assert preview_txt == "PREVIEW: Preview Corp | ₹7100.00"
+
+            # Save long (>255 chars) master base clauses without truncation & export master .docx
+            long_master = (
+                "1. MASTER BASE CLAUSE FOR {{ agency_legal_name }}\n"
+                + ("Extended commercial covenant text. " * 15)
+                + "\n2. FEE: INR {{ monthly_rent }}."
+            )
+            saved_master = contract_connect_service.save_master_contract_clauses_template(long_master)
+            assert len(saved_master) > 255
+            assert contract_connect_service.get_master_contract_clauses_template() == long_master.strip()
+            master_docx = contract_connect_service.render_master_template_docx()
+            assert master_docx.startswith(b"PK")
+
+            # Archive uploaded Word contract on draft and verify kind='uploaded' retrieval
+            docx_upload2 = FileStorage(stream=BytesIO(docx_bytes), filename="uploaded_contract.docx")
+            contract_connect_service.save_uploaded_contract_docx(draft_b, docx_upload2, update_clauses=True)
+            assert draft_b.uploaded_docx_path is not None
+            archived_bytes = contract_connect_service.load_contract_docx_bytes(draft_b, org_b, kind="uploaded")
+            assert archived_bytes == docx_bytes
+            db.session.commit()

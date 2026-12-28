@@ -59,7 +59,54 @@
       {% block content %}{% endblock %}
     </main>
   </div>
+
+  <!-- Global Floating Side Chat Trigger & Right-Side Offcanvas Drawer (available on every Platform Console screen) -->
+  {% if request.endpoint and 'platform_connect' not in request.endpoint %}
+    <button type="button"
+            id="pfOpenSideConnectBtn"
+            class="btn btn-success shadow-lg rounded-pill px-3 py-2 d-flex align-items-center gap-2"
+            style="position: fixed; right: 20px; bottom: 20px; z-index: 1040;"
+            data-bs-toggle="offcanvas"
+            data-bs-target="#pfConnectSideDrawer"
+            aria-controls="pfConnectSideDrawer">
+      <i class="bi bi-whatsapp fs-5"></i>
+      <span class="fw-semibold small">Agency Side Chat</span>
+    </button>
+
+    <div class="offcanvas offcanvas-end shadow-lg" tabindex="-1" id="pfConnectSideDrawer" aria-labelledby="pfConnectSideDrawerLabel" style="width: min(860px, 95vw);">
+      <div class="offcanvas-header border-bottom py-2 px-3 bg-light">
+        <div class="d-flex align-items-center gap-2">
+          <i class="bi bi-whatsapp text-success fs-5"></i>
+          <h6 class="offcanvas-title fw-bold mb-0" id="pfConnectSideDrawerLabel">Agency Connect &amp; Issue Chat (Side Panel)</h6>
+        </div>
+        <div class="d-flex align-items-center gap-2">
+          <a href="{{ url_for('platform.platform_connect') }}" class="btn btn-sm btn-outline-primary">Full View</a>
+          <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+        </div>
+      </div>
+      <div class="offcanvas-body p-0 overflow-hidden">
+        <iframe id="pfConnectSideIframe"
+                data-src="{{ url_for('platform.platform_connect', embed='1') }}"
+                title="Agency Connect Side Chat"
+                style="width: 100%; height: 100%; border: 0;"></iframe>
+      </div>
+    </div>
+  {% endif %}
+
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+  document.addEventListener('DOMContentLoaded', function() {
+    const drawer = document.getElementById('pfConnectSideDrawer');
+    const iframe = document.getElementById('pfConnectSideIframe');
+    if (drawer && iframe) {
+      drawer.addEventListener('show.bs.offcanvas', function() {
+        if (!iframe.src) {
+          iframe.src = iframe.dataset.src;
+        }
+      });
+    }
+  });
+  </script>
   {% block extra_js %}{% endblock %}
 </body>
 </html>

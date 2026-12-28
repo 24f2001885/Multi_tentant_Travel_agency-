@@ -203,6 +203,8 @@ def organization_detail(id: uuid.UUID) -> Any:
         domains = Domain.query.filter_by(organization_id=org.id).order_by(Domain.is_primary.desc()).all()
         billing_overview = billing_service.get_tenant_billing_overview(org.id)
         connect_ctx = contract_connect_service.get_org_contract_and_connect_context(org.id)
+        all_platform_contracts = contract_connect_service.list_platform_contracts()
+        base_contract_presets = _serialize_base_contract_presets(all_platform_contracts)
         tenant_settings = platform_config_service.list_effective_settings_for_org(org.id)
         default_gst_rate_pct = platform_config_service.get_setting_decimal(
             "platform_gst_rate_pct", Decimal("18.00"), org_id=org.id
@@ -229,6 +231,8 @@ def organization_detail(id: uuid.UUID) -> Any:
         tenant_settings=tenant_settings,
         billing_mode_descriptions=billing_service.BILLING_MODE_DESCRIPTIONS,
         default_gst_rate_pct=default_gst_rate_pct,
+        base_contracts=all_platform_contracts,
+        base_contract_presets=base_contract_presets,
         today_str=date.today().isoformat(),
         **connect_ctx,
     )
@@ -1797,12 +1801,90 @@ def platform_custom_template_deliver(req_id: uuid.UUID) -> Any:
     return redirect(url_for("platform.platform_itinerary_templates"))
 
 
+def _serialize_base_contract_presets(contracts: list) -> list[dict[str, Any]]:
+    """Builds JSON-safe presets from existing contracts so any agency's clauses can act as base."""
+    presets: list[dict[str, Any]] = []
+    for c in contracts:
+        org_name = c.organization.name if getattr(c, "organization", None) else "Agency"
+        presets.append(
+            {
+                "id": str(c.id),
+                "contract_number": c.contract_number,
+                "organization_name": org_name,
+                "title": c.title,
+                "subscription_tier": c.subscription_tier,
+                "billing_mode": c.billing_mode,
+                "billing_cycle": c.billing_cycle,
+                "monthly_rent": f"{c.monthly_rent:.2f}",
+                "feature_addon_fee": f"{c.feature_addon_fee:.2f}",
+                "setup_fee": f"{c.setup_fee:.2f}",
+                "monthly_quota_units": str(c.monthly_quota_units),
+                "platform_commission_pct": f"{c.platform_commission_pct:.2f}",
+                "payment_due_day": str(c.payment_due_day),
+                "sla_uptime_pct": f"{c.sla_uptime_pct:.2f}",
+                "notice_period_days": str(c.notice_period_days),
+                "autopay_required": bool(c.autopay_required),
+                "auto_renew": bool(c.auto_renew),
+                "commercial_terms": c.commercial_terms or "",
+            }
+        )
+    return presets
+
+
+def _extract_contract_form_kwargs(org: Organization) -> dict[str, Any]:
+    """Parses shared Platform <-> Agency contract creation & draft editing form inputs."""
+    from datetime import date
+    from decimal import Decimal
+    from app.services import contract_connect_service
+
+    start_raw = request.form.get("start_date", "").strip()
+    end_raw = request.form.get("end_date", "").strip()
+    rent_raw = request.form.get("monthly_rent", "").strip()
+    addon_raw = request.form.get("feature_addon_fee", "0").strip()
+    setup_raw = request.form.get("setup_fee", "0").strip()
+    quota_raw = request.form.get("monthly_quota_units", "").strip()
+    comm_raw = request.form.get("platform_commission_pct", "2.50").strip()
+    sla_raw = request.form.get("sla_uptime_pct", "99.90").strip()
+    due_raw = request.form.get("payment_due_day", "5").strip()
+    notice_raw = request.form.get("notice_period_days", "30").strip()
+    base_raw = request.form.get("base_contract_id", "").strip()
+
+    clauses_text = request.form.get("commercial_terms", "")
+    docx_file = request.files.get("clauses_docx")
+    if docx_file and getattr(docx_file, "filename", ""):
+        clauses_text = contract_connect_service.extract_docx_clauses_text(docx_file)
+
+    return {
+        "title": request.form.get("title", ""),
+        "subscription_tier": request.form.get("subscription_tier", org.subscription_tier or "enterprise"),
+        "billing_mode": request.form.get("billing_mode", "plan"),
+        "billing_cycle": request.form.get("billing_cycle", "monthly"),
+        "monthly_rent": Decimal(rent_raw) if rent_raw else None,
+        "feature_addon_fee": Decimal(addon_raw or "0"),
+        "setup_fee": Decimal(setup_raw or "0"),
+        "monthly_quota_units": int(quota_raw) if quota_raw else None,
+        "platform_commission_pct": Decimal(comm_raw or "2.50"),
+        "payment_due_day": int(due_raw or 5),
+        "autopay_required": request.form.get("autopay_required") in ("on", "true", "1", "yes"),
+        "start_date": date.fromisoformat(start_raw) if start_raw else None,
+        "end_date": date.fromisoformat(end_raw) if end_raw else None,
+        "auto_renew": request.form.get("auto_renew", "on") in ("on", "true", "1", "yes"),
+        "notice_period_days": int(notice_raw or 30),
+        "sla_uptime_pct": Decimal(sla_raw or "99.90"),
+        "commercial_terms": clauses_text,
+        "base_contract_id": uuid.UUID(base_raw) if base_raw else None,
+        "agency_legal_name": request.form.get("agency_legal_name", ""),
+        "agency_address": request.form.get("agency_address", ""),
+        "agency_signatory_title": request.form.get("agency_signatory_title", ""),
+        "signing_link_url": request.form.get("signing_link_url", ""),
+    }
+
+
 @platform_bp.route("/organizations/<uuid:id>/contracts", methods=["POST"])
 @platform_admin_required
 def organization_create_contract(id: uuid.UUID) -> Any:
     """Drafts, sends, or activates a Platform <-> Agency contract and aligns billing settings."""
-    from datetime import date
-    from decimal import Decimal, InvalidOperation
+    from decimal import InvalidOperation
     from app.models.platform_access_log import PlatformAccessLog
     from app.services import contract_connect_service
 
@@ -1810,43 +1892,20 @@ def organization_create_contract(id: uuid.UUID) -> Any:
     with tenant_bypass():
         org = db.get_or_404(Organization, id)
         try:
-            start_raw = request.form.get("start_date", "").strip()
-            end_raw = request.form.get("end_date", "").strip()
-            rent_raw = request.form.get("monthly_rent", "").strip()
-            addon_raw = request.form.get("feature_addon_fee", "0").strip()
-            setup_raw = request.form.get("setup_fee", "0").strip()
-            quota_raw = request.form.get("monthly_quota_units", "").strip()
-            comm_raw = request.form.get("platform_commission_pct", "2.50").strip()
-            sla_raw = request.form.get("sla_uptime_pct", "99.90").strip()
-            due_raw = request.form.get("payment_due_day", "5").strip()
-            notice_raw = request.form.get("notice_period_days", "30").strip()
-
+            kwargs = _extract_contract_form_kwargs(org)
             contract = contract_connect_service.create_contract(
                 org.id,
-                title=request.form.get("title", ""),
-                subscription_tier=request.form.get("subscription_tier", org.subscription_tier or "enterprise"),
-                billing_mode=request.form.get("billing_mode", "plan"),
-                billing_cycle=request.form.get("billing_cycle", "monthly"),
-                monthly_rent=Decimal(rent_raw) if rent_raw else None,
-                feature_addon_fee=Decimal(addon_raw or "0"),
-                setup_fee=Decimal(setup_raw or "0"),
-                monthly_quota_units=int(quota_raw) if quota_raw else None,
-                platform_commission_pct=Decimal(comm_raw or "2.50"),
-                payment_due_day=int(due_raw or 5),
-                autopay_required=request.form.get("autopay_required") in ("on", "true", "1", "yes"),
-                start_date=date.fromisoformat(start_raw) if start_raw else None,
-                end_date=date.fromisoformat(end_raw) if end_raw else None,
-                auto_renew=request.form.get("auto_renew", "on") in ("on", "true", "1", "yes"),
-                notice_period_days=int(notice_raw or 30),
-                sla_uptime_pct=Decimal(sla_raw or "99.90"),
-                commercial_terms=request.form.get("commercial_terms", ""),
-                agency_legal_name=request.form.get("agency_legal_name", ""),
-                agency_address=request.form.get("agency_address", ""),
-                agency_signatory_title=request.form.get("agency_signatory_title", ""),
-                signing_link_url=request.form.get("signing_link_url", ""),
+                **kwargs,
                 initial_status=request.form.get("initial_status", "pending_acceptance"),
                 admin_id=admin.id,
             )
+            docx_file = request.files.get("clauses_docx")
+            if docx_file and getattr(docx_file, "filename", ""):
+                contract_connect_service.save_uploaded_contract_docx(
+                    contract,
+                    docx_file,
+                    update_clauses=True,
+                )
             signed_pdf_file = request.files.get("signed_pdf")
             if signed_pdf_file and getattr(signed_pdf_file, "filename", ""):
                 contract_connect_service.save_signed_contract_pdf(
@@ -1881,6 +1940,7 @@ def organization_contract_action(id: uuid.UUID, contract_id: uuid.UUID) -> Any:
     from app.models.agency_platform import AgencyContract
     from app.models.platform_access_log import PlatformAccessLog
     from app.services import contract_connect_service
+    from app.services.tenant_features_service import get_subscription_tiers
 
     admin = current_platform_admin()
     action = (request.form.get("action") or "").strip().lower()
@@ -1926,6 +1986,21 @@ def organization_contract_action(id: uuid.UUID, contract_id: uuid.UUID) -> Any:
                         uploaded_by=f"Platform Admin ({admin.name})",
                     )
                 msg = f"Updated signing details / PDF archive for contract {c.contract_number}."
+            elif action == "upload_word":
+                c = AgencyContract.query.filter_by(id=contract_id, organization_id=org.id).first()
+                if c is None:
+                    raise ValueError("Contract not found for this agency.")
+                docx_file = request.files.get("clauses_docx")
+                contract_connect_service.save_uploaded_contract_docx(
+                    c,
+                    docx_file,
+                    update_clauses=(c.status in ("draft", "pending_acceptance")),
+                )
+                msg = (
+                    f"Uploaded Word contract (.docx) and refreshed clauses for {c.contract_number}."
+                    if c.status in ("draft", "pending_acceptance")
+                    else f"Archived uploaded Word contract (.docx) on {c.contract_number}."
+                )
             else:
                 raise ValueError(f"Unsupported contract action: '{action}'.")
 
@@ -1977,6 +2052,303 @@ def platform_contract_pdf(contract_id: uuid.UUID) -> Any:
     )
 
 
+@platform_bp.route("/contracts/<uuid:contract_id>/docx", methods=["GET"])
+@platform_admin_required
+def platform_contract_docx(contract_id: uuid.UUID) -> Any:
+    """Downloads either the agency-merged Word (.docx) or original uploaded Word contract."""
+    from flask import Response
+    from app.models.agency_platform import AgencyContract
+    from app.services import contract_connect_service
+
+    kind = (request.args.get("kind") or "generated").strip().lower()
+    with tenant_bypass():
+        contract = db.get_or_404(AgencyContract, contract_id)
+        org = db.get_or_404(Organization, contract.organization_id)
+        try:
+            docx_bytes = contract_connect_service.load_contract_docx_bytes(
+                contract,
+                org,
+                kind="uploaded" if kind == "uploaded" else "generated",
+            )
+        except FileNotFoundError:
+            abort(404)
+    suffix = "_uploaded" if kind == "uploaded" else ""
+    return Response(
+        docx_bytes,
+        mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="{contract.contract_number}{suffix}.docx"'},
+    )
+
+
+@platform_bp.route("/contracts/master-template/docx", methods=["GET"])
+@platform_admin_required
+def platform_master_contract_docx() -> Any:
+    """Downloads the Master Base Contract Clauses template as an editable Word (.docx) file."""
+    from flask import Response
+    from app.services import contract_connect_service
+
+    docx_bytes = contract_connect_service.render_master_template_docx()
+    return Response(
+        docx_bytes,
+        mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": 'attachment; filename="TMA_Master_Base_Clauses.docx"'},
+    )
+
+
+@platform_bp.route("/contracts/extract-docx", methods=["POST"])
+@platform_admin_required
+def platform_contract_extract_docx() -> Any:
+    """Extracts paragraph clauses from an uploaded Word (.docx) contract for live editor loading."""
+    from flask import jsonify
+    from app.services import contract_connect_service
+
+    docx_file = request.files.get("clauses_docx") or request.files.get("master_clauses_docx")
+    try:
+        clauses_text = contract_connect_service.extract_docx_clauses_text(docx_file)
+        return jsonify({
+            "ok": True,
+            "clauses_text": clauses_text,
+            "filename": getattr(docx_file, "filename", "") or "contract.docx",
+        })
+    except ValueError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+@platform_bp.route("/contracts/preview-clauses", methods=["POST"])
+@platform_admin_required
+def platform_contract_preview_clauses() -> Any:
+    """Previews variable-substituted Word clauses before creating or finalizing a contract PDF."""
+    from datetime import date
+    from decimal import Decimal, InvalidOperation
+    from flask import jsonify
+    from app.models.agency_platform import AgencyContract
+    from app.services import contract_connect_service
+
+    org_raw = (request.form.get("organization_id") or "").strip()
+    if not org_raw:
+        return jsonify({"ok": False, "error": "Select an agency first to preview tailored fields."}), 400
+    try:
+        org_uuid = uuid.UUID(org_raw)
+    except ValueError:
+        return jsonify({"ok": False, "error": "Invalid agency ID."}), 400
+
+    with tenant_bypass():
+        org = db.session.get(Organization, org_uuid)
+        if org is None:
+            return jsonify({"ok": False, "error": "Agency not found."}), 404
+        try:
+            clauses_src = (request.form.get("commercial_terms") or "").strip()
+            base_raw = (request.form.get("base_contract_id") or "").strip()
+            if not clauses_src and base_raw:
+                base_c = db.session.get(AgencyContract, uuid.UUID(base_raw))
+                if base_c is not None:
+                    clauses_src = base_c.commercial_terms or ""
+
+            rent_raw = (request.form.get("monthly_rent") or "").strip()
+            addon_raw = (request.form.get("feature_addon_fee") or "0").strip()
+            setup_raw = (request.form.get("setup_fee") or "0").strip()
+            quota_raw = (request.form.get("monthly_quota_units") or "").strip()
+            comm_raw = (request.form.get("platform_commission_pct") or "2.50").strip()
+            sla_raw = (request.form.get("sla_uptime_pct") or "99.90").strip()
+            due_raw = (request.form.get("payment_due_day") or "5").strip()
+            notice_raw = (request.form.get("notice_period_days") or "30").strip()
+            start_raw = (request.form.get("start_date") or "").strip()
+            end_raw = (request.form.get("end_date") or "").strip()
+
+            rendered_text = contract_connect_service.preview_contract_clauses_text(
+                clauses_src,
+                org,
+                title=request.form.get("title") or "Enterprise Platform Partnership Agreement",
+                subscription_tier=request.form.get("subscription_tier") or org.subscription_tier,
+                billing_mode=request.form.get("billing_mode") or "plan",
+                billing_cycle=request.form.get("billing_cycle") or "monthly",
+                monthly_rent=Decimal(rent_raw) if rent_raw else None,
+                feature_addon_fee=Decimal(addon_raw or "0"),
+                setup_fee=Decimal(setup_raw or "0"),
+                monthly_quota_units=int(quota_raw) if quota_raw else None,
+                platform_commission_pct=Decimal(comm_raw or "2.50"),
+                payment_due_day=int(due_raw or 5),
+                notice_period_days=int(notice_raw or 30),
+                sla_uptime_pct=Decimal(sla_raw or "99.90"),
+                start_date=date.fromisoformat(start_raw) if start_raw else None,
+                end_date=date.fromisoformat(end_raw) if end_raw else None,
+                agency_legal_name=request.form.get("agency_legal_name") or "",
+                agency_address=request.form.get("agency_address") or "",
+                agency_signatory_title=request.form.get("agency_signatory_title") or "",
+                signing_link_url=request.form.get("signing_link_url") or "",
+            )
+            return jsonify({"ok": True, "rendered_text": rendered_text})
+        except (ValueError, InvalidOperation) as exc:
+            return jsonify({"ok": False, "error": str(exc)}), 400
+
+
+@platform_bp.route("/contracts/<uuid:contract_id>/edit", methods=["GET", "POST"])
+@platform_admin_required
+def platform_contract_edit(contract_id: uuid.UUID) -> Any:
+    """Word-style contract clause & detail editor before finalizing to PDF and sending for sign-off."""
+    from datetime import date
+    from decimal import InvalidOperation
+    from app.models.agency_platform import AgencyContract
+    from app.models.platform_access_log import PlatformAccessLog
+    from app.services import contract_connect_service
+    from app.services.tenant_features_service import get_subscription_tiers
+
+    admin = current_platform_admin()
+    with tenant_bypass():
+        contract = db.get_or_404(AgencyContract, contract_id)
+        org = db.get_or_404(Organization, contract.organization_id)
+        all_platform_contracts = contract_connect_service.list_platform_contracts()
+        base_contract_presets = _serialize_base_contract_presets(all_platform_contracts)
+
+        if request.method == "POST":
+            workflow_action = (request.form.get("workflow_action") or "save_draft").strip().lower()
+            try:
+                kwargs = _extract_contract_form_kwargs(org)
+                base_id = kwargs.pop("base_contract_id", None)
+                if not (kwargs.get("commercial_terms") or "").strip() and base_id is not None:
+                    base_c = db.session.get(AgencyContract, base_id)
+                    if base_c is None:
+                        raise ValueError("Selected base contract was not found.")
+                    kwargs["commercial_terms"] = base_c.commercial_terms or ""
+
+                docx_file = request.files.get("clauses_docx")
+                if workflow_action == "save_as_master":
+                    master_src = (kwargs.get("commercial_terms") or "").strip()
+                    if not master_src:
+                        raise ValueError("Clauses text cannot be empty when saving as Master Base template.")
+                    contract_connect_service.save_master_contract_clauses_template(master_src)
+                    db.session.add(
+                        PlatformAccessLog(
+                            platform_admin_id=admin.id,
+                            organization_id=org.id,
+                            action=f"contract.save_master_clauses:{contract.contract_number}"[:100],
+                        )
+                    )
+                    db.session.commit()
+                    flash("Saved clauses as the platform's Master Base Clauses template.", "success")
+                    return redirect(url_for("platform.platform_contract_edit", contract_id=contract.id))
+
+                if workflow_action == "clone_draft":
+                    cloned = contract_connect_service.create_contract(
+                        org.id,
+                        **kwargs,
+                        initial_status="draft",
+                        admin_id=admin.id,
+                    )
+                    if docx_file and getattr(docx_file, "filename", ""):
+                        contract_connect_service.save_uploaded_contract_docx(
+                            cloned,
+                            docx_file,
+                            update_clauses=True,
+                        )
+                    db.session.add(
+                        PlatformAccessLog(
+                            platform_admin_id=admin.id,
+                            organization_id=org.id,
+                            action=f"contract.clone_draft:{cloned.contract_number}"[:100],
+                        )
+                    )
+                    db.session.commit()
+                    flash(f"Created new editable Word draft {cloned.contract_number} from clauses.", "success")
+                    return redirect(url_for("platform.platform_contract_edit", contract_id=cloned.id))
+
+                updated = contract_connect_service.update_draft_contract(
+                    contract.id,
+                    org.id,
+                    **kwargs,
+                )
+                if docx_file and getattr(docx_file, "filename", ""):
+                    contract_connect_service.save_uploaded_contract_docx(
+                        updated,
+                        docx_file,
+                        update_clauses=True,
+                    )
+                signed_pdf_file = request.files.get("signed_pdf")
+                if signed_pdf_file and getattr(signed_pdf_file, "filename", ""):
+                    contract_connect_service.save_signed_contract_pdf(
+                        updated,
+                        signed_pdf_file,
+                        uploaded_by=f"Platform Admin ({admin.name})",
+                    )
+
+                if workflow_action == "convert_and_send":
+                    if updated.status == "draft":
+                        updated = contract_connect_service.send_contract_for_acceptance(updated.id, org.id)
+                    contract_connect_service.render_contract_pdf(updated, org)
+                    msg = f"Converted {updated.contract_number} to PDF and sent to '{org.name}' for sign-off."
+                elif workflow_action == "convert_and_activate":
+                    updated = contract_connect_service.activate_contract(
+                        updated.id,
+                        org.id,
+                        accepted_by_name=f"Platform Admin ({admin.name})",
+                        sync_billing=True,
+                    )
+                    contract_connect_service.render_contract_pdf(updated, org)
+                    msg = f"Finalized PDF and activated contract {updated.contract_number}."
+                else:
+                    msg = f"Saved Word draft changes for {updated.contract_number}."
+
+                db.session.add(
+                    PlatformAccessLog(
+                        platform_admin_id=admin.id,
+                        organization_id=org.id,
+                        action=f"contract.edit.{workflow_action}:{updated.contract_number}"[:100],
+                    )
+                )
+                db.session.commit()
+                flash(msg, "success")
+                if workflow_action in ("convert_and_send", "convert_and_activate"):
+                    return redirect(url_for("platform.platform_contracts"))
+                return redirect(url_for("platform.platform_contract_edit", contract_id=updated.id))
+            except (ValueError, InvalidOperation) as exc:
+                db.session.rollback()
+                flash(f"Could not save contract draft: {exc}", "danger")
+
+        rendered_preview = contract_connect_service.render_contract_clauses(contract, org)
+        subscription_tiers = get_subscription_tiers()
+
+    return render_template(
+        "platform/contract_editor.html",
+        admin=admin,
+        contract=contract,
+        org=org,
+        rendered_preview=rendered_preview,
+        base_contracts=all_platform_contracts,
+        base_contract_presets=base_contract_presets,
+        subscription_tiers=subscription_tiers,
+        contract_template_vars=contract_connect_service.CONTRACT_TEMPLATE_VARIABLES,
+        today_str=date.today().isoformat(),
+    )
+
+
+def _redirect_connect_target(
+    next_target: str,
+    org_id: uuid.UUID,
+    thread_id: Optional[uuid.UUID] = None,
+) -> Any:
+    """Routes Platform Connect POST actions back to Contracts, standalone Chat, or embedded Side Drawer."""
+    if next_target == "connect_embed":
+        return redirect(
+            url_for(
+                "platform.platform_connect",
+                embed="1",
+                org_id=str(org_id),
+                thread_id=str(thread_id) if thread_id else None,
+            )
+        )
+    if next_target == "connect":
+        return redirect(
+            url_for(
+                "platform.platform_connect",
+                org_id=str(org_id),
+                thread_id=str(thread_id) if thread_id else None,
+            )
+        )
+    if next_target == "contracts":
+        return redirect(url_for("platform.platform_contracts") + "#connect-inbox")
+    return redirect(url_for("platform.organization_detail", id=org_id) + "#agency-connect")
+
+
 @platform_bp.route("/organizations/<uuid:id>/connect/threads", methods=["POST"])
 @platform_admin_required
 def organization_connect_create_thread(id: uuid.UUID) -> Any:
@@ -1985,6 +2357,8 @@ def organization_connect_create_thread(id: uuid.UUID) -> Any:
     from app.services import contract_connect_service
 
     admin = current_platform_admin()
+    next_target = (request.form.get("next") or "").strip()
+    created_thread_id: Optional[uuid.UUID] = None
     with tenant_bypass():
         org = db.get_or_404(Organization, id)
         try:
@@ -2006,6 +2380,7 @@ def organization_connect_create_thread(id: uuid.UUID) -> Any:
                 invoice_id=invoice_id,
                 sender_platform_admin_id=admin.id,
             )
+            created_thread_id = thread.id
             db.session.add(
                 PlatformAccessLog(
                     platform_admin_id=admin.id,
@@ -2018,9 +2393,7 @@ def organization_connect_create_thread(id: uuid.UUID) -> Any:
         except ValueError as exc:
             db.session.rollback()
             flash(f"Could not start discussion: {exc}", "danger")
-    if (request.form.get("next") or "").strip() == "contracts":
-        return redirect(url_for("platform.platform_contracts") + "#connect-inbox")
-    return redirect(url_for("platform.organization_detail", id=id) + "#agency-connect")
+    return _redirect_connect_target(next_target, id, created_thread_id)
 
 
 @platform_bp.route("/organizations/<uuid:id>/connect/threads/<uuid:thread_id>/reply", methods=["POST"])
@@ -2058,9 +2431,7 @@ def organization_connect_reply(id: uuid.UUID, thread_id: uuid.UUID) -> Any:
         except ValueError as exc:
             db.session.rollback()
             flash(str(exc), "danger")
-    if next_target == "contracts":
-        return redirect(url_for("platform.platform_contracts") + "#connect-inbox")
-    return redirect(url_for("platform.organization_detail", id=id) + "#agency-connect")
+    return _redirect_connect_target(next_target, id, thread_id)
 
 
 @platform_bp.route("/organizations/<uuid:id>/connect/threads/<uuid:thread_id>/status", methods=["POST"])
@@ -2089,9 +2460,7 @@ def organization_connect_status(id: uuid.UUID, thread_id: uuid.UUID) -> Any:
         except ValueError as exc:
             db.session.rollback()
             flash(str(exc), "danger")
-    if next_target == "contracts":
-        return redirect(url_for("platform.platform_contracts") + "#connect-inbox")
-    return redirect(url_for("platform.organization_detail", id=id) + "#agency-connect")
+    return _redirect_connect_target(next_target, id, thread_id)
 
 
 @platform_bp.route("/contracts", methods=["GET", "POST"])
@@ -2119,15 +2488,28 @@ def platform_contracts() -> Any:
             form_kind = (request.form.get("form_kind") or "contract").strip()
             if form_kind == "master_template":
                 try:
-                    contract_connect_service.save_master_contract_clauses_template(
-                        request.form.get("master_clauses_template", "")
-                    )
+                    master_action = (request.form.get("master_action") or "save").strip().lower()
+                    master_docx = request.files.get("master_clauses_docx")
+                    if master_action == "reset":
+                        contract_connect_service.reset_master_contract_clauses_template()
+                        flash("Restored Master Base Clauses template to built-in standard terms.", "success")
+                    elif master_docx and getattr(master_docx, "filename", ""):
+                        extracted = contract_connect_service.extract_docx_clauses_text(master_docx)
+                        contract_connect_service.save_master_contract_clauses_template(extracted)
+                        flash(
+                            f"Imported Word contract '{master_docx.filename}' into Master Base Clauses template.",
+                            "success",
+                        )
+                    else:
+                        contract_connect_service.save_master_contract_clauses_template(
+                            request.form.get("master_clauses_template", "")
+                        )
+                        flash("Saved Base Contract Clauses template with field variables.", "success")
                     db.session.commit()
-                    flash("Saved pre-written Master Contract Clauses template with field variables.", "success")
                 except Exception as exc:
                     db.session.rollback()
                     flash(f"Could not save master contract template: {exc}", "danger")
-                return redirect(url_for("platform.platform_contracts"))
+                return redirect(url_for("platform.platform_contracts") + "#master-base-clauses")
 
             target_org_raw = (request.form.get("organization_id") or "").strip()
             try:
@@ -2167,43 +2549,24 @@ def platform_contracts() -> Any:
                 return redirect(url_for("platform.platform_contracts") + "#connect-inbox")
 
             try:
-                start_raw = request.form.get("start_date", "").strip()
-                end_raw = request.form.get("end_date", "").strip()
-                rent_raw = request.form.get("monthly_rent", "").strip()
-                addon_raw = request.form.get("feature_addon_fee", "0").strip()
-                setup_raw = request.form.get("setup_fee", "0").strip()
-                quota_raw = request.form.get("monthly_quota_units", "").strip()
-                comm_raw = request.form.get("platform_commission_pct", "2.50").strip()
-                sla_raw = request.form.get("sla_uptime_pct", "99.90").strip()
-                due_raw = request.form.get("payment_due_day", "5").strip()
-                notice_raw = request.form.get("notice_period_days", "30").strip()
-
+                kwargs = _extract_contract_form_kwargs(org)
                 contract = contract_connect_service.create_contract(
                     org.id,
-                    title=request.form.get("title", ""),
-                    subscription_tier=request.form.get("subscription_tier", org.subscription_tier or "enterprise"),
-                    billing_mode=request.form.get("billing_mode", "plan"),
-                    billing_cycle=request.form.get("billing_cycle", "monthly"),
-                    monthly_rent=Decimal(rent_raw) if rent_raw else None,
-                    feature_addon_fee=Decimal(addon_raw or "0"),
-                    setup_fee=Decimal(setup_raw or "0"),
-                    monthly_quota_units=int(quota_raw) if quota_raw else None,
-                    platform_commission_pct=Decimal(comm_raw or "2.50"),
-                    payment_due_day=int(due_raw or 5),
-                    autopay_required=request.form.get("autopay_required") in ("on", "true", "1", "yes"),
-                    start_date=date.fromisoformat(start_raw) if start_raw else None,
-                    end_date=date.fromisoformat(end_raw) if end_raw else None,
-                    auto_renew=request.form.get("auto_renew", "on") in ("on", "true", "1", "yes"),
-                    notice_period_days=int(notice_raw or 30),
-                    sla_uptime_pct=Decimal(sla_raw or "99.90"),
-                    commercial_terms=request.form.get("commercial_terms", ""),
-                    agency_legal_name=request.form.get("agency_legal_name", ""),
-                    agency_address=request.form.get("agency_address", ""),
-                    agency_signatory_title=request.form.get("agency_signatory_title", ""),
-                    signing_link_url=request.form.get("signing_link_url", ""),
+                    **kwargs,
                     initial_status=request.form.get("initial_status", "pending_acceptance"),
                     admin_id=admin.id,
                 )
+                docx_file = request.files.get("clauses_docx")
+                if docx_file and getattr(docx_file, "filename", ""):
+                    contract_connect_service.save_uploaded_contract_docx(
+                        contract,
+                        docx_file,
+                        update_clauses=True,
+                    )
+                if request.form.get("save_as_master_base") in ("on", "true", "1", "yes"):
+                    contract_connect_service.save_master_contract_clauses_template(
+                        contract.commercial_terms or ""
+                    )
                 signed_pdf_file = request.files.get("signed_pdf")
                 if signed_pdf_file and getattr(signed_pdf_file, "filename", ""):
                     contract_connect_service.save_signed_contract_pdf(
@@ -2236,6 +2599,7 @@ def platform_contracts() -> Any:
         threads = contract_connect_service.list_platform_threads(org_id=selected_org_id)
         all_contracts = contract_connect_service.list_platform_contracts()
         all_threads = contract_connect_service.list_platform_threads()
+        base_contract_presets = _serialize_base_contract_presets(all_contracts)
 
     active_count = sum(1 for c in all_contracts if c.status == "active")
     pending_count = sum(1 for c in all_contracts if c.status == "pending_acceptance")
@@ -2254,6 +2618,10 @@ def platform_contracts() -> Any:
         contracts=contracts,
         threads=threads,
         selected_org_id=str(selected_org_id) if selected_org_id else "",
+        selected_thread_id=(request.args.get("thread_id") or "").strip(),
+        connect_next="contracts",
+        connect_post_url=url_for("platform.platform_contracts"),
+        is_embed_chat=False,
         status_filter=status_filter,
         total_contracts_count=len(all_contracts),
         active_contracts_count=active_count,
@@ -2261,10 +2629,97 @@ def platform_contracts() -> Any:
         open_threads_count=open_threads_count,
         billing_cycle_labels=contract_connect_service.BILLING_CYCLE_LABELS,
         thread_category_labels=contract_connect_service.THREAD_CATEGORY_LABELS,
+        thread_sla_meta=contract_connect_service.THREAD_CATEGORY_SLA_META,
         thread_status_labels=contract_connect_service.THREAD_STATUS_LABELS,
         rendered_clauses_map=rendered_clauses_map,
+        base_contracts=all_contracts,
+        base_contract_presets=base_contract_presets,
         master_clauses_template=contract_connect_service.get_master_contract_clauses_template(),
         contract_template_vars=contract_connect_service.CONTRACT_TEMPLATE_VARIABLES,
         today_str=date.today().isoformat(),
+    )
+
+
+@platform_bp.route("/connect", methods=["GET", "POST"])
+@platform_root_bp.route("/connect", methods=["GET", "POST"])
+@platform_admin_required
+def platform_connect() -> Any:
+    """Dedicated Agency Connect & Issue Resolution Chat page (also rendered in global Side Drawer via ?embed=1)."""
+    from app.models.platform_access_log import PlatformAccessLog
+    from app.services import contract_connect_service
+
+    admin = current_platform_admin()
+    is_embed = (request.args.get("embed") or request.form.get("embed") or "").strip() in ("1", "true", "yes")
+    next_target = (request.form.get("next") or ("connect_embed" if is_embed else "connect")).strip()
+
+    raw_org = (request.args.get("org_id") or "").strip()
+    selected_org_id: Optional[uuid.UUID] = None
+    if raw_org:
+        try:
+            selected_org_id = uuid.UUID(raw_org)
+        except (ValueError, TypeError):
+            selected_org_id = None
+    selected_thread_id = (request.args.get("thread_id") or "").strip()
+
+    with tenant_bypass():
+        if request.method == "POST":
+            target_raw = (request.form.get("organization_id") or "").strip()
+            if not target_raw:
+                flash("Please choose a target organization.", "danger")
+                return redirect(url_for("platform.platform_connect", embed="1" if is_embed else None))
+            org = db.get_or_404(Organization, uuid.UUID(target_raw))
+            created_thread_id: Optional[uuid.UUID] = None
+            try:
+                c_raw = request.form.get("contract_id", "").strip()
+                thread = contract_connect_service.create_thread(
+                    org.id,
+                    subject=request.form.get("subject", ""),
+                    category=request.form.get("category", "general"),
+                    priority=request.form.get("priority", "normal"),
+                    initial_message=request.form.get("message", ""),
+                    opened_by_role="platform_admin",
+                    opened_by_name=admin.name or "Platform Operator",
+                    opened_by_email=admin.email,
+                    contract_id=uuid.UUID(c_raw) if c_raw else None,
+                    sender_platform_admin_id=admin.id,
+                )
+                created_thread_id = thread.id
+                db.session.add(
+                    PlatformAccessLog(
+                        platform_admin_id=admin.id,
+                        organization_id=org.id,
+                        action=f"connect.thread.create:{thread.thread_number}"[:100],
+                    )
+                )
+                db.session.commit()
+                flash(f"Discussion {thread.thread_number} started with '{org.name}'.", "success")
+            except ValueError as exc:
+                db.session.rollback()
+                flash(f"Could not start discussion: {exc}", "danger")
+            return _redirect_connect_target(next_target, org.id, created_thread_id)
+
+        orgs = Organization.query.order_by(Organization.name.asc()).all()
+        contracts = contract_connect_service.list_platform_contracts(org_id=selected_org_id)
+        all_threads = contract_connect_service.list_platform_threads()
+        threads = all_threads
+
+    open_threads_count = sum(
+        1 for t in all_threads if t.status in ("open", "awaiting_agency", "awaiting_platform")
+    )
+    return render_template(
+        "platform/connect_hub.html",
+        admin=admin,
+        orgs=orgs,
+        contracts=contracts,
+        threads=threads,
+        selected_org_id=str(selected_org_id) if selected_org_id else "",
+        selected_thread_id=selected_thread_id,
+        open_threads_count=open_threads_count,
+        thread_category_labels=contract_connect_service.THREAD_CATEGORY_LABELS,
+        thread_sla_meta=contract_connect_service.THREAD_CATEGORY_SLA_META,
+        thread_status_labels=contract_connect_service.THREAD_STATUS_LABELS,
+        connect_next="connect_embed" if is_embed else "connect",
+        connect_post_url=url_for("platform.platform_connect", embed="1" if is_embed else None),
+        is_embed_chat=is_embed,
     )
 
