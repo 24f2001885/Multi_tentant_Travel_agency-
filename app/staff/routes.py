@@ -315,7 +315,7 @@ def departure_attendance(trek_id, departure_id: uuid.UUID):
                     user_id=current_user.id,
                     action="departure.attendance.mark",
                     target_type="booking",
-                    target_id=str(b.id),
+                    target_id=int(b.id),
                     details=json.dumps({"departure_id": str(dep.id), "attendance_status": b.attendance_status}),
                 )
             )

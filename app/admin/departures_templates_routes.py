@@ -120,8 +120,10 @@ def configure_departure_attendance_window(trek_ref: str, departure_id: uuid.UUID
                 user_id=current_user.id,
                 action="departure.attendance_window",
                 target_type="trek_departure",
-                target_id=str(dep.id),
+                target_id=0,
                 details=json.dumps({
+                    "departure_id": str(dep.id),
+                    "trek_id": trek.id,
                     "enabled": bool(dep.attendance_window_enabled),
                     "start": dep.attendance_window_start.isoformat() if dep.attendance_window_start else None,
                     "end": dep.attendance_window_end.isoformat() if dep.attendance_window_end else None,
@@ -166,7 +168,7 @@ def admin_departure_attendance(trek_ref: str, departure_id: uuid.UUID):
                     user_id=current_user.id,
                     action="departure.attendance.mark",
                     target_type="booking",
-                    target_id=str(b.id),
+                    target_id=int(b.id),
                     details=json.dumps({"departure_id": str(dep.id), "attendance_status": b.attendance_status}),
                 )
             )
