@@ -211,39 +211,183 @@
     </div>
   </div>
 
-  <!-- Connect & Issue Discussions -->
+  <!-- Connect & Issue Discussions (WhatsApp-style Split Chat + SLA Triage) -->
+  <style>
+    .ag-wa-shell {
+      display: flex;
+      flex-direction: column;
+      border-top: 1px solid #e5e7eb;
+    }
+    @media (min-width: 992px) {
+      .ag-wa-shell {
+        flex-direction: row;
+        height: 600px;
+      }
+    }
+    .ag-wa-sidebar {
+      width: 100%;
+      border-bottom: 1px solid #e5e7eb;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+    }
+    @media (min-width: 992px) {
+      .ag-wa-sidebar {
+        width: 340px;
+        min-width: 290px;
+        max-width: 360px;
+        border-bottom: 0;
+        border-right: 1px solid #e5e7eb;
+        height: 100%;
+      }
+    }
+    .ag-wa-thread-list {
+      overflow-y: auto;
+      flex: 1 1 auto;
+    }
+    .ag-wa-thread-item {
+      cursor: pointer;
+      border-bottom: 1px solid #f1f5f9;
+      padding: 0.75rem 0.9rem;
+      transition: background-color 0.15s ease;
+      display: flex;
+      gap: 0.7rem;
+      align-items: flex-start;
+    }
+    .ag-wa-thread-item:hover {
+      background-color: #f8fafc;
+    }
+    .ag-wa-thread-item.active {
+      background-color: #eff6ff;
+      border-left: 3px solid #2563eb;
+    }
+    .ag-wa-avatar {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: #0f172a;
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.85rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .ag-wa-avatar.is-immediate {
+      background: #dc2626;
+    }
+    .ag-wa-chat-pane {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      height: 100%;
+      background: #f8fafc;
+    }
+    .ag-wa-canvas {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      padding: 1rem 1.1rem;
+      background-color: #efeae2;
+      background-image: radial-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+      background-size: 16px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 0.65rem;
+      min-height: 280px;
+    }
+    .ag-wa-row {
+      display: flex;
+      flex-direction: column;
+      max-width: 78%;
+    }
+    .ag-wa-row.from-agency {
+      align-self: flex-end;
+      align-items: flex-end;
+    }
+    .ag-wa-row.from-platform {
+      align-self: flex-start;
+      align-items: flex-start;
+    }
+    .ag-wa-bubble {
+      padding: 0.55rem 0.8rem;
+      border-radius: 0.75rem;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+      font-size: 0.86rem;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+    .from-agency .ag-wa-bubble {
+      background: #d9fdd3;
+      color: #0f172a;
+      border-top-right-radius: 0.2rem;
+    }
+    .from-platform .ag-wa-bubble {
+      background: #ffffff;
+      color: #0f172a;
+      border: 1px solid #e2e8f0;
+      border-top-left-radius: 0.2rem;
+    }
+    .ag-wa-composer {
+      background: #f0f2f5;
+      border-top: 1px solid #e2e8f0;
+      padding: 0.65rem 0.9rem;
+    }
+  </style>
+
   <div id="discussions" class="card shadow-sm">
     <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
       <div>
-        <h5 class="mb-0 fw-bold"><i class="bi bi-chat-dots me-2 text-primary"></i>Connect &amp; Discuss Issues with Platform</h5>
-        <small class="text-muted">View and manage every discussion with the Platform Team &mdash; including operational issues raised directly by your agency staff.</small>
+        <h5 class="mb-0 fw-bold"><i class="bi bi-whatsapp me-2 text-success"></i>Connect &amp; Discuss Issues with Platform</h5>
+        <small class="text-muted">Direct chat with the Platform Team &mdash; including operational issues raised by your staff. Use <strong>Technical / Platform Issue</strong> for immediate server help.</small>
       </div>
-      <div class="btn-group btn-group-sm" role="group">
-        <a href="{{ url_for('admin.platform_connect_hub', scope='all') }}#discussions" class="btn {{ 'btn-dark' if thread_scope == 'all' else 'btn-outline-secondary' }}">
-          All ({{ all_threads_count }})
-        </a>
-        <a href="{{ url_for('admin.platform_connect_hub', scope='staff') }}#discussions" class="btn {{ 'btn-success' if thread_scope == 'staff' else 'btn-outline-success' }}">
-          Staff Raised ({{ staff_threads_count }})
-        </a>
-        <a href="{{ url_for('admin.platform_connect_hub', scope='commercial') }}#discussions" class="btn {{ 'btn-dark' if thread_scope == 'commercial' else 'btn-outline-secondary' }}">
-          Admin &amp; Commercial ({{ all_threads_count - staff_threads_count }})
-        </a>
+      <div class="d-flex align-items-center gap-2 flex-wrap">
+        <div class="btn-group btn-group-sm" role="group" aria-label="Thread Scope">
+          <a href="{{ url_for('admin.platform_connect_hub', scope='all') }}#discussions" class="btn {{ 'btn-dark' if thread_scope == 'all' else 'btn-outline-secondary' }}">
+            All ({{ all_threads_count }})
+          </a>
+          <a href="{{ url_for('admin.platform_connect_hub', scope='staff') }}#discussions" class="btn {{ 'btn-success' if thread_scope == 'staff' else 'btn-outline-success' }}">
+            Staff Raised ({{ staff_threads_count }})
+          </a>
+          <a href="{{ url_for('admin.platform_connect_hub', scope='commercial') }}#discussions" class="btn {{ 'btn-dark' if thread_scope == 'commercial' else 'btn-outline-secondary' }}">
+            Admin &amp; Commercial ({{ all_threads_count - staff_threads_count }})
+          </a>
+        </div>
+        <div class="btn-group btn-group-sm" role="group" aria-label="SLA Lane Filter">
+          <button type="button" class="btn btn-outline-secondary active ag-wa-lane-btn" data-lane="all">All Lanes</button>
+          <button type="button" class="btn btn-outline-danger ag-wa-lane-btn" data-lane="immediate">
+            <i class="bi bi-lightning-charge-fill me-1"></i>Immediate / Tech
+          </button>
+          <button type="button" class="btn btn-outline-primary ag-wa-lane-btn" data-lane="business">
+            <i class="bi bi-briefcase me-1"></i>Business / Contract
+          </button>
+        </div>
+        <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="collapse" data-bs-target="#agWaNewThreadDrawer" aria-expanded="false">
+          <i class="bi bi-plus-lg me-1"></i>New Discussion
+        </button>
       </div>
     </div>
-    <div class="card-body">
-      <div class="border rounded p-3 bg-light mb-4">
-        <h6 class="fw-bold mb-2">Open New Discussion with Platform Team</h6>
+
+    <!-- Collapsible New Discussion Drawer -->
+    <div class="collapse border-bottom bg-light" id="agWaNewThreadDrawer">
+      <div class="p-3">
+        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
+          <h6 class="fw-bold mb-0"><i class="bi bi-chat-plus me-1 text-primary"></i>Open New Discussion with Platform Team</h6>
+          <span class="small text-muted">Pick <strong>Technical / Platform Issue</strong> for immediate server/outage response, or <strong>Contract / Billing</strong> for business discussions.</span>
+        </div>
         <form method="POST" action="{{ url_for('admin.create_platform_thread') }}" class="row g-2">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
           <div class="col-md-5">
             <label class="form-label small fw-semibold">Subject</label>
-            <input type="text" name="subject" class="form-control form-control-sm" placeholder="e.g. Question on monthly rent / Contract clause request" required>
+            <input type="text" name="subject" class="form-control form-control-sm" placeholder="e.g. Server 502 / Monthly rent or Contract clause" required>
           </div>
           <div class="col-md-3">
-            <label class="form-label small fw-semibold">Category</label>
+            <label class="form-label small fw-semibold">Task Label / Category</label>
             <select name="category" class="form-select form-select-sm">
               {% for cat_k, cat_label in thread_category_labels.items() %}
-                <option value="{{ cat_k }}">{{ cat_label }}</option>
+                {% set sla = thread_sla_meta.get(cat_k, {}) %}
+                <option value="{{ cat_k }}">{{ cat_label }}{% if sla.get('lane') == 'immediate' %} (IMMEDIATE){% endif %}</option>
               {% endfor %}
             </select>
           </div>
@@ -253,7 +397,7 @@
               <option value="low">Low</option>
               <option value="normal" selected>Normal</option>
               <option value="high">High</option>
-              <option value="urgent">Urgent</option>
+              <option value="urgent">Urgent (Immediate)</option>
             </select>
           </div>
           <div class="col-md-2">
@@ -283,17 +427,81 @@
           </div>
         </form>
       </div>
+    </div>
 
-      {% if threads %}
-        <div class="d-flex flex-column gap-3">
+    <!-- WhatsApp-style Split Chat -->
+    <div class="ag-wa-shell">
+      <!-- Left Thread List Sidebar -->
+      <div class="ag-wa-sidebar">
+        <div class="p-2 border-bottom bg-light">
+          <div class="input-group input-group-sm">
+            <span class="input-group-text bg-white border-end-0"><i class="bi bi-search text-muted"></i></span>
+            <input type="text" id="agWaSearch" class="form-control border-start-0" placeholder="Search topic or THR-#...">
+          </div>
+        </div>
+        <div class="ag-wa-thread-list" id="agWaThreadList">
           {% for th in threads %}
-            <div class="border rounded p-3">
-              <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 pb-2 border-bottom">
-                <div>
-                  <div class="fw-bold"><code>{{ th.thread_number }}</code> &mdash; {{ th.subject }}</div>
-                  <div class="small text-muted d-flex flex-wrap gap-2 mt-1">
-                    <span class="badge bg-light text-dark border">{{ thread_category_labels.get(th.category, th.category) }}</span>
-                    <span class="badge bg-{{ 'danger' if th.priority in ('high', 'urgent') else 'secondary' }}">{{ th.priority|upper }}</span>
+            {% set sla = thread_sla_meta.get(th.category, {}) %}
+            {% set is_imm = (th.category == 'technical_issue' or th.priority == 'urgent') %}
+            {% set pub_msgs = th.public_messages() %}
+            {% set last_m = pub_msgs[-1] if pub_msgs else none %}
+            <div class="ag-wa-thread-item"
+                 data-thread-id="{{ th.id }}"
+                 data-lane="{{ 'immediate' if is_imm else sla.get('lane', 'business') }}"
+                 data-search="{{ (th.thread_number ~ ' ' ~ th.subject ~ ' ' ~ thread_category_labels.get(th.category, th.category)) | lower }}">
+              <div class="ag-wa-avatar {{ 'is-immediate' if is_imm else '' }}">
+                {% if is_imm %}<i class="bi bi-lightning-charge-fill"></i>{% else %}<i class="bi bi-building-check"></i>{% endif %}
+              </div>
+              <div class="flex-grow-1 min-w-0">
+                <div class="d-flex justify-content-between align-items-center gap-1">
+                  <span class="fw-semibold text-truncate small text-dark">{{ th.subject }}</span>
+                  {% if th.last_message_at %}
+                    <span class="text-muted" style="font-size: 0.7rem; white-space: nowrap;">{{ th.last_message_at.strftime('%d %b %H:%M') }}</span>
+                  {% endif %}
+                </div>
+                <div class="d-flex justify-content-between align-items-center gap-1 mt-1">
+                  <span class="text-muted text-truncate" style="font-size: 0.74rem;">
+                    {% if last_m %}
+                      {{ last_m.body[:42] }}{% if last_m.body|length > 42 %}&hellip;{% endif %}
+                    {% else %}
+                      <code>{{ th.thread_number }}</code>
+                    {% endif %}
+                  </span>
+                  <span class="badge bg-{{ 'success' if th.status in ('resolved', 'closed') else ('warning text-dark' if th.status == 'awaiting_agency' else 'primary') }} flex-shrink-0" style="font-size: 0.65rem;">
+                    {{ 'Resolved' if th.status in ('resolved', 'closed') else ('Reply Needed' if th.status == 'awaiting_agency' else 'Open') }}
+                  </span>
+                </div>
+              </div>
+            </div>
+          {% else %}
+            <div class="p-4 text-center text-muted small">No discussions with Platform Team yet.</div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <!-- Right Chat Workspace -->
+      <div class="ag-wa-chat-pane">
+        {% if threads %}
+          {% for th in threads %}
+            {% set sla = thread_sla_meta.get(th.category, {}) %}
+            {% set is_imm = (th.category == 'technical_issue' or th.priority == 'urgent') %}
+            <div class="ag-wa-thread-view d-none flex-column flex-grow-1" style="min-height: 0;" data-thread-id="{{ th.id }}">
+              <!-- Chat Header -->
+              <div class="bg-white border-bottom px-3 py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <div class="min-w-0">
+                  <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <span class="fw-bold text-dark"><i class="bi bi-headset me-1 text-primary"></i>Platform Team</span>
+                    <span class="text-muted">&bull;</span>
+                    <span class="fw-semibold small text-secondary">{{ th.subject }}</span>
+                    <code class="small">{{ th.thread_number }}</code>
+                  </div>
+                  <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                    <span class="badge bg-{{ 'danger' if is_imm else sla.get('badge_class', 'secondary') }}" title="{{ sla.get('sla_note', '') }}">
+                      {% if is_imm %}<i class="bi bi-lightning-charge-fill me-1"></i>{% endif %}
+                      {{ sla.get('sla_badge', thread_category_labels.get(th.category, th.category)) }}
+                    </span>
+                    <span class="small text-muted" style="font-size: 0.74rem;">{{ sla.get('sla_note', '') }}</span>
+                    <span class="badge bg-{{ 'danger' if th.priority in ('high', 'urgent') else 'light text-dark border' }}">{{ th.priority|upper }}</span>
                     <span class="badge bg-{{ 'success' if th.status in ('resolved', 'closed') else ('warning text-dark' if th.status == 'awaiting_agency' else 'primary') }}">
                       {{ thread_status_labels.get(th.status, th.status) }}
                     </span>
@@ -303,54 +511,127 @@
                     {% if th.invoice %}
                       <span class="badge bg-secondary-subtle text-secondary border">Invoice {{ th.invoice.invoice_number }}</span>
                     {% endif %}
-                    <span class="badge bg-{{ 'success-subtle text-success border border-success-subtle' if th.opened_by_role == 'staff' else 'light text-dark border' }}">
-                      Raised by {{ th.opened_by_name }} ({{ 'Staff' if th.opened_by_role == 'staff' else ('Platform' if th.opened_by_role == 'platform_admin' else 'Agency Admin') }})
-                    </span>
                   </div>
                 </div>
-                {% if th.status not in ('resolved', 'closed') %}
-                  <form method="POST" action="{{ url_for('admin.update_platform_thread_status', thread_id=th.id) }}">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                    <input type="hidden" name="status" value="resolved"/>
-                    <button type="submit" class="btn btn-sm btn-outline-success">Mark Resolved</button>
-                  </form>
-                {% else %}
-                  <form method="POST" action="{{ url_for('admin.update_platform_thread_status', thread_id=th.id) }}">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                    <input type="hidden" name="status" value="open"/>
-                    <button type="submit" class="btn btn-sm btn-outline-secondary">Reopen</button>
-                  </form>
-                {% endif %}
+                <div>
+                  {% if th.status not in ('resolved', 'closed') %}
+                    <form method="POST" action="{{ url_for('admin.update_platform_thread_status', thread_id=th.id) }}">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                      <input type="hidden" name="status" value="resolved"/>
+                      <button type="submit" class="btn btn-sm btn-outline-success">Mark Resolved</button>
+                    </form>
+                  {% else %}
+                    <form method="POST" action="{{ url_for('admin.update_platform_thread_status', thread_id=th.id) }}">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                      <input type="hidden" name="status" value="open"/>
+                      <button type="submit" class="btn btn-sm btn-outline-secondary">Reopen</button>
+                    </form>
+                  {% endif %}
+                </div>
               </div>
 
-              <div class="my-3 d-flex flex-column gap-2" style="max-height: 260px; overflow-y: auto;">
+              <!-- Messages Stream -->
+              <div class="ag-wa-canvas">
                 {% for m in th.public_messages() %}
-                  <div class="p-2 rounded small {{ 'bg-primary-subtle ms-4' if m.sender_role == 'tenant_admin' else ('bg-success-subtle ms-4' if m.sender_role == 'staff' else 'bg-light border me-4') }}">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                      <strong>{{ m.sender_name }} <span class="text-muted fw-normal">({{ 'Agency Admin' if m.sender_role == 'tenant_admin' else ('Agency Staff' if m.sender_role == 'staff' else 'Platform Team') }})</span></strong>
-                      <span class="text-muted" style="font-size: 0.75rem;">{{ m.created_at.strftime('%Y-%m-%d %H:%M UTC') if m.created_at else '' }}</span>
+                  {% set is_agency_side = (m.sender_role in ('tenant_admin', 'staff')) %}
+                  <div class="ag-wa-row {{ 'from-agency' if is_agency_side else 'from-platform' }}">
+                    <div class="ag-wa-bubble">
+                      <div class="d-flex justify-content-between align-items-center gap-3 mb-1" style="font-size: 0.74rem;">
+                        <strong>
+                          {{ m.sender_name }}
+                          <span class="fw-normal {{ 'text-success' if is_agency_side else 'text-primary' }}">
+                            ({{ 'Agency Admin' if m.sender_role == 'tenant_admin' else ('Agency Staff' if m.sender_role == 'staff' else 'Platform Team') }})
+                          </span>
+                        </strong>
+                        <span class="text-muted">{{ m.created_at.strftime('%d %b %H:%M UTC') if m.created_at else '' }}</span>
+                      </div>
+                      <div style="white-space: pre-wrap;">{{ m.body }}</div>
                     </div>
-                    <div style="white-space: pre-wrap;">{{ m.body }}</div>
                   </div>
+                {% else %}
+                  <div class="text-center text-muted small my-auto">No messages yet.</div>
                 {% endfor %}
               </div>
 
-              <form method="POST" action="{{ url_for('admin.reply_platform_thread', thread_id=th.id) }}" class="row g-2">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                <div class="col-md-10">
-                  <input type="text" name="body" class="form-control form-control-sm" placeholder="Reply to Platform Team on {{ th.thread_number }}..." required>
-                </div>
-                <div class="col-md-2 d-grid">
-                  <button type="submit" class="btn btn-sm btn-primary">Send Reply</button>
-                </div>
-              </form>
+              <!-- Bottom Reply Composer -->
+              <div class="ag-wa-composer">
+                <form method="POST" action="{{ url_for('admin.reply_platform_thread', thread_id=th.id) }}" class="d-flex align-items-center gap-2">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <input type="text" name="body" class="form-control form-control-sm flex-grow-1" placeholder="Reply to Platform Team on {{ th.thread_number }}..." required>
+                  <button type="submit" class="btn btn-sm btn-success px-3">
+                    <i class="bi bi-send-fill me-1"></i>Send
+                  </button>
+                </form>
+              </div>
             </div>
           {% endfor %}
-        </div>
-      {% else %}
-        <p class="text-muted text-center py-3 mb-0 small">No discussions opened with the Platform team yet.</p>
-      {% endif %}
+        {% else %}
+          <div class="d-flex flex-column align-items-center justify-content-center flex-grow-1 p-4 text-center text-muted">
+            <i class="bi bi-chat-square-dots fs-1 mb-2"></i>
+            <p class="small mb-2">No discussions opened with the Platform team yet.</p>
+            <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="collapse" data-bs-target="#agWaNewThreadDrawer">
+              <i class="bi bi-plus-lg me-1"></i>Start Discussion
+            </button>
+          </div>
+        {% endif %}
+      </div>
     </div>
   </div>
+
+  <script>
+  document.addEventListener('DOMContentLoaded', function() {
+    const items = Array.from(document.querySelectorAll('.ag-wa-thread-item'));
+    const views = Array.from(document.querySelectorAll('.ag-wa-thread-view'));
+    const laneBtns = Array.from(document.querySelectorAll('.ag-wa-lane-btn'));
+    const searchInput = document.getElementById('agWaSearch');
+
+    let activeLane = 'all';
+    let activeThreadId = null;
+
+    function selectThread(threadId) {
+      activeThreadId = threadId;
+      items.forEach(i => i.classList.toggle('active', i.dataset.threadId === threadId));
+      views.forEach(v => {
+        const show = v.dataset.threadId === threadId;
+        v.classList.toggle('d-none', !show);
+        v.classList.toggle('d-flex', show);
+        if (show) {
+          const canvas = v.querySelector('.ag-wa-canvas');
+          if (canvas) canvas.scrollTop = canvas.scrollHeight;
+        }
+      });
+    }
+
+    function applyFilters() {
+      const q = (searchInput ? searchInput.value : '').trim().toLowerCase();
+      let firstVisible = null;
+      items.forEach(item => {
+        const laneOk = activeLane === 'all' || item.dataset.lane === activeLane;
+        const searchOk = !q || (item.dataset.search || '').includes(q);
+        const show = laneOk && searchOk;
+        item.classList.toggle('d-none', !show);
+        if (show && !firstVisible) firstVisible = item;
+      });
+      if (firstVisible && (!activeThreadId || items.find(i => i.dataset.threadId === activeThreadId)?.classList.contains('d-none'))) {
+        selectThread(firstVisible.dataset.threadId);
+      }
+    }
+
+    items.forEach(item => item.addEventListener('click', () => selectThread(item.dataset.threadId)));
+    laneBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeLane = btn.dataset.lane;
+        laneBtns.forEach(b => b.classList.toggle('active', b === btn));
+        applyFilters();
+      });
+    });
+    if (searchInput) searchInput.addEventListener('input', applyFilters);
+
+    if (items.length > 0) {
+      const immediateFirst = items.find(i => i.dataset.lane === 'immediate') || items[0];
+      selectThread(immediateFirst.dataset.threadId);
+    }
+  });
+  </script>
 </div>
 {% endblock %}

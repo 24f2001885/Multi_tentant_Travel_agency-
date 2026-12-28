@@ -1282,6 +1282,7 @@ def get_org_contract_and_connect_context(org_id: uuid.UUID) -> Dict[str, Any]:
         "open_thread_count": open_thread_count,
         "billing_cycle_labels": BILLING_CYCLE_LABELS,
         "thread_category_labels": THREAD_CATEGORY_LABELS,
+        "thread_sla_meta": THREAD_CATEGORY_SLA_META,
         "thread_status_labels": THREAD_STATUS_LABELS,
         "rendered_clauses_map": rendered_clauses_map,
         "master_clauses_template": get_master_contract_clauses_template(),
