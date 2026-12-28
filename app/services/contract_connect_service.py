@@ -8,9 +8,11 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 import os
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 import uuid
 
 from flask import render_template
+from jinja2.sandbox import SandboxedEnvironment
 
 from app.extensions import db
 from app.models.agency_platform import (
@@ -50,6 +52,81 @@ THREAD_STATUS_LABELS: Dict[str, str] = {
     "resolved": "Resolved",
     "closed": "Closed",
 }
+
+CONTRACT_TEMPLATE_VARIABLES = (
+    "agency_name",
+    "agency_legal_name",
+    "agency_address",
+    "agency_gstin",
+    "owner_email",
+    "contact_phone",
+    "primary_domain",
+    "contract_number",
+    "title",
+    "subscription_tier",
+    "billing_mode",
+    "billing_cycle",
+    "monthly_rent",
+    "feature_addon_fee",
+    "setup_fee",
+    "monthly_quota_units",
+    "platform_commission_pct",
+    "payment_due_day",
+    "sla_uptime_pct",
+    "notice_period_days",
+    "start_date",
+    "end_date",
+    "authorized_signatory_name",
+    "agency_signatory_title",
+    "signing_link_url",
+)
+
+DEFAULT_MASTER_CONTRACT_CLAUSES = """1. PARTIES & AGENCY DETAILS
+This Agreement ({{ contract_number }}) is executed between TMA Multi-Tenant SaaS Platform ("Platform Operator") and {{ agency_legal_name }} (brand: {{ agency_name }}), located at {{ agency_address }}, GSTIN {{ agency_gstin }}, reachable at {{ owner_email }} / {{ contact_phone }} (Domain: {{ primary_domain }}).
+
+2. SAAS LICENSE & DATA ISOLATION
+Platform Operator grants {{ agency_name }} a dedicated tenant workspace under the {{ subscription_tier }} tier ({{ billing_mode }} / {{ billing_cycle }}), with strict PostgreSQL & host-level tenant data isolation across treks, bookings, staff RBAC, templates, and customer records.
+
+3. COMMERCIAL FEES, QUOTA & COMMISSION
+{{ agency_name }} agrees to a base platform fee of INR {{ monthly_rent }}/month, feature add-on fee of INR {{ feature_addon_fee }}/month, onboarding fee of INR {{ setup_fee }}, an included monthly messaging allowance of {{ monthly_quota_units }} units, and a {{ platform_commission_pct }}% platform commission per settled booking. Invoices are due on day {{ payment_due_day }} of each billing cycle.
+
+4. SLA, TERM & TERMINATION
+Effective {{ start_date }} until {{ end_date }}, Platform Operator targets {{ sla_uptime_pct }}% service availability. Either party may terminate with {{ notice_period_days }} days written notice.
+
+5. EXECUTION & SIGNED PDF RECORD
+Authorized Representative: {{ authorized_signatory_name }} ({{ agency_signatory_title }}). Electronic acceptance and/or countersigned PDF execution via the designated signing link constitutes binding agreement."""
+
+_CONTRACT_SANDBOX = SandboxedEnvironment(autoescape=False)
+_CONTRACT_SANDBOX.globals.clear()
+
+
+def _normalize_signing_url(raw_url: Optional[str]) -> Optional[str]:
+    clean = (raw_url or "").strip()
+    if not clean:
+        return None
+    parsed = urlparse(clean)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        raise ValueError("Signing link URL must start with https:// or http:// and include a valid host.")
+    return clean[:500]
+
+
+def get_master_contract_clauses_template() -> str:
+    val = platform_config_service.get_setting_str("master_contract_clauses_template", "").strip()
+    return val or DEFAULT_MASTER_CONTRACT_CLAUSES
+
+
+def save_master_contract_clauses_template(template_text: str) -> str:
+    clean = (template_text or "").strip()
+    if not clean:
+        raise ValueError("Master contract clauses template cannot be empty.")
+    _CONTRACT_SANDBOX.parse(clean)
+    platform_config_service.set_platform_setting(
+        "master_contract_clauses_template",
+        clean,
+        value_type="string",
+        description="Default pre-written agency contract clauses template with dynamic agency variables.",
+    )
+    return clean
 
 STAFF_ALLOWED_CATEGORIES = ("technical_issue", "general", "feature_request", "compliance_kyc")
 STAFF_CATEGORY_LABELS: Dict[str, str] = {
@@ -195,6 +272,10 @@ def create_contract(
     notice_period_days: int = 30,
     sla_uptime_pct: Decimal = Decimal("99.90"),
     commercial_terms: Optional[str] = None,
+    agency_legal_name: Optional[str] = None,
+    agency_address: Optional[str] = None,
+    agency_signatory_title: Optional[str] = None,
+    signing_link_url: Optional[str] = None,
     initial_status: str = "draft",
     admin_id: Optional[uuid.UUID] = None,
 ) -> AgencyContract:
@@ -241,6 +322,10 @@ def create_contract(
     if end_date is not None and end_date < eff_start:
         raise ValueError("Contract end date cannot be earlier than start date.")
 
+    normalized_sign_url = _normalize_signing_url(signing_link_url)
+    clauses_source = (commercial_terms or "").strip() or get_master_contract_clauses_template()
+    _CONTRACT_SANDBOX.parse(clauses_source)
+
     now = datetime.now(timezone.utc)
     contract = AgencyContract(
         organization_id=org_id,
@@ -263,7 +348,11 @@ def create_contract(
         auto_renew=bool(auto_renew),
         notice_period_days=notice_days,
         sla_uptime_pct=sla,
-        commercial_terms=(commercial_terms or "").strip() or None,
+        commercial_terms=clauses_source,
+        agency_legal_name=(agency_legal_name or "").strip()[:180] or None,
+        agency_address=(agency_address or "").strip()[:300] or None,
+        agency_signatory_title=(agency_signatory_title or "").strip()[:120] or None,
+        signing_link_url=normalized_sign_url,
         created_by_platform_admin_id=admin_id,
         sent_for_acceptance_at=now if status == "pending_acceptance" else None,
         accepted_at=now if status == "active" else None,
@@ -341,14 +430,161 @@ def terminate_contract(
     return contract
 
 
+def update_contract_signing_details(
+    contract_id: uuid.UUID,
+    org_id: uuid.UUID,
+    *,
+    signing_link_url: Optional[str] = None,
+    agency_legal_name: Optional[str] = None,
+    agency_address: Optional[str] = None,
+    agency_signatory_title: Optional[str] = None,
+) -> AgencyContract:
+    contract = AgencyContract.query.filter_by(id=contract_id, organization_id=org_id).first()
+    if contract is None:
+        raise ValueError("Contract not found for this agency.")
+    if signing_link_url is not None:
+        contract.signing_link_url = _normalize_signing_url(signing_link_url)
+    if agency_legal_name is not None:
+        contract.agency_legal_name = agency_legal_name.strip()[:180] or None
+    if agency_address is not None:
+        contract.agency_address = agency_address.strip()[:300] or None
+    if agency_signatory_title is not None:
+        contract.agency_signatory_title = agency_signatory_title.strip()[:120] or None
+    contract.pdf_path = None
+    db.session.flush()
+    return contract
+
+
+def save_signed_contract_pdf(
+    contract: AgencyContract,
+    pdf_file: Any,
+    *,
+    uploaded_by: str,
+) -> AgencyContract:
+    """Validates and archives a signed PDF uploaded by Platform Admin or Agency Admin."""
+    if pdf_file is None or not getattr(pdf_file, "filename", ""):
+        raise ValueError("Please choose a signed PDF file (.pdf) to upload.")
+    filename = (pdf_file.filename or "").strip().lower()
+    if not filename.endswith(".pdf"):
+        raise ValueError("Signed contract upload must be a .pdf file.")
+
+    max_mb = max(
+        1,
+        platform_config_service.get_setting_int(
+            "max_custom_template_pdf_mb", 10, org_id=contract.organization_id
+        ),
+    )
+    max_bytes = max_mb * 1024 * 1024
+    stream = pdf_file.stream
+    stream.seek(0)
+    data = stream.read(max_bytes + 1)
+    if not data or len(data) > max_bytes:
+        raise ValueError(f"Signed PDF must be non-empty and under {max_mb} MB.")
+    if not data.startswith(b"%PDF-"):
+        raise ValueError("Uploaded file is not a valid PDF document (%PDF header missing).")
+
+    pdf_dir = os.path.join(os.getcwd(), "instance", "agency_contracts", str(contract.organization_id))
+    os.makedirs(pdf_dir, exist_ok=True)
+    pdf_abs = os.path.join(pdf_dir, f"{contract.contract_number}_signed.pdf")
+    with open(pdf_abs, "wb") as fh:
+        fh.write(data)
+    contract.signed_pdf_path = os.path.relpath(pdf_abs, os.getcwd())
+    contract.signed_pdf_uploaded_at = datetime.now(timezone.utc)
+    contract.signed_pdf_uploaded_by = (uploaded_by or "Authorized Signatory").strip()[:120]
+    db.session.flush()
+    return contract
+
+
+def build_contract_variable_context(contract: AgencyContract, org: Organization) -> Dict[str, str]:
+    """Resolves every per-agency field variable used in pre-written contract clauses."""
+    owner_email = billing_service.get_tenant_owner_email(org) or (org.contact_email or "—")
+    primary_domain = "—"
+    if getattr(org, "domains", None):
+        prim = next((d for d in org.domains if getattr(d, "is_primary", False)), org.domains[0])
+        primary_domain = getattr(prim, "domain_name", None) or "—"
+    return {
+        "agency_name": org.name or "Agency",
+        "agency_legal_name": getattr(contract, "agency_legal_name", None) or org.name or "Agency",
+        "agency_address": getattr(contract, "agency_address", None) or "On-file Registered Office",
+        "agency_gstin": org.gst_number or "Unregistered / Exempt",
+        "owner_email": owner_email,
+        "contact_phone": org.contact_phone or "—",
+        "primary_domain": primary_domain,
+        "contract_number": contract.contract_number,
+        "title": contract.title,
+        "subscription_tier": (contract.subscription_tier or "enterprise").title(),
+        "billing_mode": (contract.billing_mode or "plan").upper(),
+        "billing_cycle": BILLING_CYCLE_LABELS.get(contract.billing_cycle, contract.billing_cycle.title()),
+        "monthly_rent": f"{contract.monthly_rent:.2f}",
+        "feature_addon_fee": f"{contract.feature_addon_fee:.2f}",
+        "setup_fee": f"{contract.setup_fee:.2f}",
+        "monthly_quota_units": str(contract.monthly_quota_units),
+        "platform_commission_pct": f"{contract.platform_commission_pct:.2f}",
+        "payment_due_day": str(contract.payment_due_day),
+        "sla_uptime_pct": f"{contract.sla_uptime_pct:.2f}",
+        "notice_period_days": str(contract.notice_period_days),
+        "start_date": contract.start_date.strftime("%d %b %Y") if contract.start_date else "—",
+        "end_date": contract.end_date.strftime("%d %b %Y") if contract.end_date else "Evergreen / Auto-Renew",
+        "authorized_signatory_name": contract.accepted_by_name or "Pending Agency Signatory",
+        "agency_signatory_title": getattr(contract, "agency_signatory_title", None) or "Authorized Signatory",
+        "signing_link_url": getattr(contract, "signing_link_url", None) or "In-Portal Digital Sign-Off",
+    }
+
+
+def render_contract_clauses(contract: AgencyContract, org: Organization) -> str:
+    """Safely renders pre-written clauses with that specific agency's field variables."""
+    template_src = (contract.commercial_terms or "").strip() or get_master_contract_clauses_template()
+    ctx = build_contract_variable_context(contract, org)
+    try:
+        return _CONTRACT_SANDBOX.from_string(template_src).render(**ctx)
+    except Exception:
+        return template_src
+
+
+def load_contract_pdf_bytes(
+    contract: AgencyContract,
+    org: Organization,
+    *,
+    kind: str = "generated",
+) -> bytes:
+    """Returns either generated agreement PDF or uploaded signed PDF bytes."""
+    if kind == "signed":
+        if not contract.signed_pdf_path:
+            raise FileNotFoundError("No signed PDF has been uploaded for this contract yet.")
+        abs_p = (
+            contract.signed_pdf_path
+            if os.path.isabs(contract.signed_pdf_path)
+            else os.path.join(os.getcwd(), contract.signed_pdf_path)
+        )
+        if not os.path.exists(abs_p):
+            raise FileNotFoundError("Signed contract PDF file could not be found.")
+        with open(abs_p, "rb") as fh:
+            return fh.read()
+
+    if contract.pdf_path:
+        abs_p = (
+            contract.pdf_path
+            if os.path.isabs(contract.pdf_path)
+            else os.path.join(os.getcwd(), contract.pdf_path)
+        )
+        if os.path.exists(abs_p):
+            with open(abs_p, "rb") as fh:
+                return fh.read()
+    return render_contract_pdf(contract, org)
+
+
 def render_contract_pdf(contract: AgencyContract, org: Organization) -> bytes:
     """Renders and caches PDF bytes for an AgencyContract (WeasyPrint with clean %PDF-1.4 fallback)."""
     owner_email = billing_service.get_tenant_owner_email(org)
+    rendered_clauses = render_contract_clauses(contract, org)
+    ctx_vars = build_contract_variable_context(contract, org)
     html_content = render_template(
         "email/agency_contract_pdf.html",
         contract=contract,
         org=org,
         owner_email=owner_email,
+        rendered_clauses=rendered_clauses,
+        contract_vars=ctx_vars,
         billing_cycle_label=BILLING_CYCLE_LABELS.get(contract.billing_cycle, contract.billing_cycle.title()),
         generated_at=datetime.now(timezone.utc).strftime("%d %b %Y %H:%M UTC"),
     )
@@ -564,11 +800,15 @@ def update_thread_status(
 
 def get_org_contract_and_connect_context(org_id: uuid.UUID) -> Dict[str, Any]:
     """Aggregates contracts, threads, and display metadata for Platform & Agency Hub views."""
+    org = db.session.get(Organization, org_id)
     contracts = list_contracts(org_id)
     active_contract = next((c for c in contracts if c.status == "active"), None)
     pending_contracts = [c for c in contracts if c.status == "pending_acceptance"]
     threads = list_threads(org_id)
     open_thread_count = sum(1 for t in threads if t.status in ("open", "awaiting_agency", "awaiting_platform"))
+    rendered_clauses_map = {
+        str(c.id): render_contract_clauses(c, org) for c in contracts
+    } if org else {}
     return {
         "contracts": contracts,
         "active_contract": active_contract,
@@ -578,4 +818,7 @@ def get_org_contract_and_connect_context(org_id: uuid.UUID) -> Dict[str, Any]:
         "billing_cycle_labels": BILLING_CYCLE_LABELS,
         "thread_category_labels": THREAD_CATEGORY_LABELS,
         "thread_status_labels": THREAD_STATUS_LABELS,
+        "rendered_clauses_map": rendered_clauses_map,
+        "master_clauses_template": get_master_contract_clauses_template(),
+        "contract_template_vars": CONTRACT_TEMPLATE_VARIABLES,
     }

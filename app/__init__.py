@@ -129,7 +129,7 @@ def create_app(config_object=None) -> Flask:
     app.config["PROFILE_PIC_UPLOAD_FOLDER"] = os.path.join(
         app.root_path, "static", "uploads", "profile_pics"
     )
-    app.config["MAX_CONTENT_LENGTH"] = 30 * 1024 * 1024  # 30 MB upload cap (allows high-res trek photos and banners)
+    app.config["MAX_CONTENT_LENGTH"] = 50 * 1024 * 1024  # 50 MB upload cap (allows multi-photo gallery batches and high-res banners)
     os.makedirs(app.config["PROFILE_PIC_UPLOAD_FOLDER"], exist_ok=True)
 
     # Comms provider validation (Milestone P11)

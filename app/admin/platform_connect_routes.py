@@ -4,7 +4,6 @@ Strictly tenant-scoped to g.organization.id and guarded by admin RBAC.
 """
 
 import json
-import os
 import uuid
 
 from flask import Response, abort, flash, g, redirect, render_template, request, url_for
@@ -65,7 +64,17 @@ def accept_platform_contract(contract_id: uuid.UUID):
         return redirect(url_for("admin.platform_connect_hub"))
 
     signer_name = (request.form.get("accepted_by_name") or current_user.name or current_user.email).strip()
+    sig_title = (request.form.get("agency_signatory_title") or "").strip()
     try:
+        if sig_title:
+            contract.agency_signatory_title = sig_title[:120]
+        signed_pdf_file = request.files.get("signed_pdf")
+        if signed_pdf_file and getattr(signed_pdf_file, "filename", ""):
+            contract_connect_service.save_signed_contract_pdf(
+                contract,
+                signed_pdf_file,
+                uploaded_by=signer_name,
+            )
         activated = contract_connect_service.activate_contract(
             contract.id,
             g.organization.id,
@@ -106,24 +115,47 @@ def download_platform_contract_pdf(contract_id: uuid.UUID):
     contract = AgencyContract.query.filter_by(id=contract_id, organization_id=g.organization.id).first_or_404()
     if contract.status == "draft":
         abort(404)
-    pdf_bytes = None
-    if contract.pdf_path:
-        abs_p = (
-            contract.pdf_path
-            if os.path.isabs(contract.pdf_path)
-            else os.path.join(os.getcwd(), contract.pdf_path)
+    kind = (request.args.get("kind") or "generated").strip().lower()
+    inline = (request.args.get("inline") or "").strip().lower() in ("1", "true", "yes")
+    try:
+        pdf_bytes = contract_connect_service.load_contract_pdf_bytes(
+            contract,
+            g.organization,
+            kind="signed" if kind == "signed" else "generated",
         )
-        if os.path.exists(abs_p):
-            with open(abs_p, "rb") as fh:
-                pdf_bytes = fh.read()
-    if pdf_bytes is None:
-        pdf_bytes = contract_connect_service.render_contract_pdf(contract, g.organization)
         db.session.commit()
+    except FileNotFoundError:
+        abort(404)
+    disposition = "inline" if inline else "attachment"
+    suffix = "_signed" if kind == "signed" else ""
     return Response(
         pdf_bytes,
         mimetype="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{contract.contract_number}.pdf"'},
+        headers={"Content-Disposition": f'{disposition}; filename="{contract.contract_number}{suffix}.pdf"'},
     )
+
+
+@admin_bp.route("/platform-connect/contracts/<uuid:contract_id>/signed-pdf", methods=["POST"])
+@login_required
+@role_required("admin")
+@protected_capability_required
+def upload_signed_platform_contract_pdf(contract_id: uuid.UUID):
+    contract = AgencyContract.query.filter_by(id=contract_id, organization_id=g.organization.id).first_or_404()
+    if contract.status == "draft":
+        abort(404)
+    try:
+        uploader = (current_user.name or current_user.email or "Agency Admin").strip()
+        contract_connect_service.save_signed_contract_pdf(
+            contract,
+            request.files.get("signed_pdf"),
+            uploaded_by=uploader,
+        )
+        db.session.commit()
+        flash(f"Signed PDF uploaded for contract {contract.contract_number}.", "success")
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "danger")
+    return redirect(url_for("admin.platform_connect_hub"))
 
 
 @admin_bp.route("/platform-connect/threads", methods=["POST"])

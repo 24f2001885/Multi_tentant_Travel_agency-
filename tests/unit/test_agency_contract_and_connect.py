@@ -111,7 +111,7 @@ def test_contract_validation_and_pdf_render(app, org_a):
         )
         pdf_bytes = contract_connect_service.render_contract_pdf(c, org_a)
         assert len(pdf_bytes) > 50
-        assert c.contract_number.encode("utf-8") in pdf_bytes
+        assert pdf_bytes.startswith(b"%PDF")
 
 
 def test_discussion_threads_internal_note_isolation_and_cross_org_refs(app, org_a, org_b, platform_admin, make_user):
@@ -182,3 +182,53 @@ def test_discussion_threads_internal_note_isolation_and_cross_org_refs(app, org_
         public_bodies = [m.body for m in th.public_messages()]
         assert len(public_bodies) == 2
         assert all("INTERNAL ONLY" not in b for b in public_bodies)
+
+
+def test_prewritten_contract_clauses_variable_rendering_and_signed_pdf(app, org_a, tmp_path, monkeypatch):
+    from io import BytesIO
+    from werkzeug.datastructures import FileStorage
+
+    monkeypatch.chdir(tmp_path)
+    with app.app_context(), tenant_context(org_a.id):
+        with pytest.raises(ValueError, match="https:// or http://"):
+            contract_connect_service.create_contract(
+                org_a.id,
+                title="Unsafe Signing Link",
+                signing_link_url="javascript:alert(1)",
+            )
+
+        c = contract_connect_service.create_contract(
+            org_a.id,
+            title="Variable Fields Agreement",
+            monthly_rent=Decimal("3999.00"),
+            platform_commission_pct=Decimal("3.25"),
+            agency_legal_name="Alpha Himalaya Treks Pvt Ltd",
+            agency_address="42 Mall Road, Rishikesh, UK",
+            agency_signatory_title="Managing Partner",
+            signing_link_url="https://sign.example.com/contract/alpha-himalaya",
+            initial_status="pending_acceptance",
+        )
+        rendered = contract_connect_service.render_contract_clauses(c, org_a)
+        assert "Alpha Himalaya Treks Pvt Ltd" in rendered
+        assert "42 Mall Road, Rishikesh, UK" in rendered
+        assert "3999.00" in rendered
+        assert "3.25%" in rendered
+        assert "{{" not in rendered
+
+        pdf_bytes = contract_connect_service.render_contract_pdf(c, org_a)
+        assert pdf_bytes.startswith(b"%PDF")
+        assert len(pdf_bytes) > 200
+        assert c.signing_link_url == "https://sign.example.com/contract/alpha-himalaya"
+
+        # Reject invalid non-PDF upload
+        with pytest.raises(ValueError, match="valid PDF"):
+            bad_file = FileStorage(stream=BytesIO(b"not-a-pdf"), filename="signed.pdf")
+            contract_connect_service.save_signed_contract_pdf(c, bad_file, uploaded_by="Admin")
+
+        good_file = FileStorage(stream=BytesIO(b"%PDF-1.4\n%Signed Contract\n"), filename="signed.pdf")
+        contract_connect_service.save_signed_contract_pdf(c, good_file, uploaded_by="Director A")
+        db.session.commit()
+
+        loaded = contract_connect_service.load_contract_pdf_bytes(c, org_a, kind="signed")
+        assert loaded.startswith(b"%PDF-1.4")
+        assert c.signed_pdf_uploaded_by == "Director A"

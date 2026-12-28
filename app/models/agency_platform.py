@@ -70,6 +70,15 @@ class AgencyContract(TenantScopedMixin, db.Model):
     sla_uptime_pct = db.Column(db.Numeric(5, 2), nullable=False, default=Decimal("99.90"))
     commercial_terms = db.Column(db.Text, nullable=True)
 
+    # Agency-varying identity fields + PDF signing link / signed PDF archive (P31)
+    agency_legal_name = db.Column(db.String(180), nullable=True)
+    agency_address = db.Column(db.String(300), nullable=True)
+    agency_signatory_title = db.Column(db.String(120), nullable=True)
+    signing_link_url = db.Column(db.String(500), nullable=True)
+    signed_pdf_path = db.Column(db.String(300), nullable=True)
+    signed_pdf_uploaded_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    signed_pdf_uploaded_by = db.Column(db.String(120), nullable=True)
+
     created_by_platform_admin_id = db.Column(
         db.Uuid(as_uuid=True),
         db.ForeignKey("platform_admins.id", ondelete="SET NULL"),

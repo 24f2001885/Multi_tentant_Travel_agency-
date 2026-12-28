@@ -390,3 +390,111 @@ def test_staff_platform_helpdesk_escalation_and_visibility(
     )
     # Platform host barrier on /staff/platform-help returns 404
     assert client_platform.get("/staff/platform-help").status_code == 404
+
+
+def test_contract_variable_pdf_signing_link_view_download_and_signed_archive(
+    app, org_a, org_b, make_user, client_a, client_b, client_platform, platform_admin, tmp_path, monkeypatch
+):
+    from io import BytesIO
+
+    monkeypatch.chdir(tmp_path)
+    with app.app_context(), tenant_context(org_a.id):
+        admin_a = make_user(org_a, role="admin", email="sign_admin_a@example.com")
+        db.session.get(Organization, org_a.id).tenant_admin_user_id = admin_a.id
+        admin_a_id = admin_a.id
+        db.session.commit()
+    with app.app_context(), tenant_context(org_b.id):
+        admin_b = make_user(org_b, role="admin", email="sign_admin_b@example.com")
+        db.session.get(Organization, org_b.id).tenant_admin_user_id = admin_b.id
+        admin_b_id = admin_b.id
+        db.session.commit()
+
+    with client_platform.session_transaction() as sess:
+        sess["platform_admin_id"] = str(platform_admin.id)
+
+    # 1. Platform Admin creates contract with only agency-varying fields + signing link (clauses pre-written with variables)
+    create_resp = client_platform.post(
+        "/platform/contracts",
+        data={
+            "form_kind": "contract",
+            "organization_id": str(org_a.id),
+            "title": "Prewritten Variable Contract",
+            "subscription_tier": "enterprise",
+            "billing_mode": "plan",
+            "billing_cycle": "monthly",
+            "monthly_rent": "4999.00",
+            "platform_commission_pct": "2.75",
+            "agency_legal_name": "Org A Alpine Adventures Pvt. Ltd.",
+            "agency_address": "101 Glacier Avenue, Manali, HP",
+            "agency_signatory_title": "Founder & CEO",
+            "signing_link_url": "https://sign.example.com/sign/org-a-2026",
+            "initial_status": "pending_acceptance",
+        },
+        follow_redirects=True,
+    )
+    assert create_resp.status_code == 200
+    assert b"Org A Alpine Adventures Pvt. Ltd." in create_resp.data
+
+    with app.app_context(), tenant_context(org_a.id):
+        c_a = AgencyContract.query.filter_by(organization_id=org_a.id, title="Prewritten Variable Contract").first()
+        assert c_a is not None
+        assert c_a.signing_link_url == "https://sign.example.com/sign/org-a-2026"
+        assert "Org A Alpine Adventures Pvt. Ltd." in (c_a.commercial_terms or "") or "{{ agency_legal_name }}" in (c_a.commercial_terms or "")
+        c_a_id = c_a.id
+
+    # 2. Agency Admin views & downloads generated PDF, sees external signing link & rendered clauses, uploads signed PDF
+    with client_a.session_transaction() as sess:
+        sess["_user_id"] = str(admin_a_id)
+
+    hub = client_a.get("/admin/platform-connect")
+    assert hub.status_code == 200
+    assert b"https://sign.example.com/sign/org-a-2026" in hub.data
+    assert b"Org A Alpine Adventures Pvt. Ltd." in hub.data
+    assert b"101 Glacier Avenue, Manali, HP" in hub.data
+    assert b"View Contract PDF" in hub.data
+
+    view_adm = client_a.get(f"/admin/platform-connect/contracts/{c_a_id}/pdf?inline=1")
+    assert view_adm.status_code == 200
+    assert view_adm.headers["Content-Disposition"].startswith("inline;")
+
+    dl_adm = client_a.get(f"/admin/platform-connect/contracts/{c_a_id}/pdf")
+    assert dl_adm.status_code == 200
+    assert dl_adm.headers["Content-Disposition"].startswith("attachment;")
+
+    acc_resp = client_a.post(
+        f"/admin/platform-connect/contracts/{c_a_id}/accept",
+        data={
+            "confirm_acceptance": "on",
+            "accepted_by_name": "Vikram Singh",
+            "agency_signatory_title": "Managing Director",
+            "signed_pdf": (BytesIO(b"%PDF-1.4\n%Agency Executed Copy\n"), "executed_org_a.pdf"),
+        },
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert acc_resp.status_code == 200
+    assert b"View Signed PDF" in acc_resp.data
+
+    # 3. Both Agency Admin and Platform Admin can view AND download the uploaded signed PDF
+    assert client_a.get(f"/admin/platform-connect/contracts/{c_a_id}/pdf?kind=signed&inline=1").headers[
+        "Content-Disposition"
+    ].startswith("inline;")
+    assert client_a.get(f"/admin/platform-connect/contracts/{c_a_id}/pdf?kind=signed").data.startswith(b"%PDF-1.4")
+
+    assert client_platform.get(f"/platform/contracts/{c_a_id}/pdf?kind=signed&inline=1").headers[
+        "Content-Disposition"
+    ].startswith("inline;")
+    assert client_platform.get(f"/platform/contracts/{c_a_id}/pdf?kind=signed").data.startswith(b"%PDF-1.4")
+
+    # 4. Cross-tenant isolation: Org B Admin gets 404 viewing/downloading/uploading Org A's signed PDF
+    with client_b.session_transaction() as sess:
+        sess["_user_id"] = str(admin_b_id)
+    assert client_b.get(f"/admin/platform-connect/contracts/{c_a_id}/pdf?kind=signed").status_code == 404
+    assert (
+        client_b.post(
+            f"/admin/platform-connect/contracts/{c_a_id}/signed-pdf",
+            data={"signed_pdf": (BytesIO(b"%PDF-1.4\n%Fake\n"), "fake.pdf")},
+            content_type="multipart/form-data",
+        ).status_code
+        == 404
+    )

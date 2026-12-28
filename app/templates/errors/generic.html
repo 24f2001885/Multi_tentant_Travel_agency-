@@ -13,6 +13,8 @@
       You don't have access to this page.
     {% elif code == 404 %}
       That page doesn't exist.
+    {% elif code == 413 %}
+      The uploaded file or batch exceeds the maximum allowed request size (50 MB). Please upload smaller images or fewer files at once.
     {% elif code == 500 %}
       Something went wrong on our end.
     {% else %}

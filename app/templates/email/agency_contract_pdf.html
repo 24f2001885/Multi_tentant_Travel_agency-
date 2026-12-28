@@ -39,9 +39,12 @@
   <table class="meta-table">
     <tr>
       <td style="width: 56%;">
-        <strong>Agency / Tenant:</strong> {{ org.name }}<br>
+        <strong>Agency / Brand Name:</strong> {{ org.name }}<br>
+        <strong>Legal Entity Name:</strong> {{ contract_vars.agency_legal_name }}<br>
+        <strong>Registered Address:</strong> {{ contract_vars.agency_address }}<br>
         <strong>Owner / Primary Email:</strong> {{ owner_email or '—' }}<br>
         <strong>Contact Phone:</strong> {{ org.contact_phone or '—' }}<br>
+        <strong>Tenant Domain:</strong> {{ contract_vars.primary_domain }}<br>
         {% if org.gst_number %}<strong>Agency GSTIN:</strong> {{ org.gst_number }}<br>{% endif %}
         <strong>Contract Title:</strong> {{ contract.title }}
       </td>
@@ -91,8 +94,14 @@
     </tbody>
   </table>
 
-  <h4 style="margin-bottom: 6px;">Commercial Clauses &amp; Special Terms</h4>
-  <div class="clauses">{{ contract.commercial_terms or 'Standard TMA Platform Master Services Agreement, GST invoicing, and multi-tenant data isolation policies apply.' }}</div>
+  <h4 style="margin-bottom: 6px;">Pre-Written Commercial Clauses &amp; Terms</h4>
+  <div class="clauses">{{ rendered_clauses }}</div>
+
+  {% if contract.signing_link_url %}
+  <p style="font-size: 11px; margin-bottom: 14px;">
+    <strong>External PDF Signing Portal Link:</strong> <a href="{{ contract.signing_link_url }}">{{ contract.signing_link_url }}</a>
+  </p>
+  {% endif %}
 
   <table class="sign-grid">
     <tr>
@@ -103,13 +112,17 @@
         </div>
       </td>
       <td>
-        <strong>Agency Sign-Off &amp; Acceptance</strong><br>
+        <strong>Agency Sign-Off &amp; Signed PDF Status</strong><br>
         <div style="margin-top: 8px; color: #475569;">
           {% if contract.accepted_at %}
-            Accepted By: <strong>{{ contract.accepted_by_name or 'Agency Authorized Representative' }}</strong><br>
+            Accepted By: <strong>{{ contract.accepted_by_name or 'Agency Authorized Representative' }}</strong>
+            {% if contract.agency_signatory_title %} ({{ contract.agency_signatory_title }}){% endif %}<br>
             Timestamp: {{ contract.accepted_at.strftime('%d %b %Y %H:%M UTC') }}
           {% else %}
-            Pending electronic acceptance by Agency Administrator.
+            Pending electronic / PDF signature by Agency Administrator.
+          {% endif %}
+          {% if contract.signed_pdf_uploaded_at %}
+            <br>Signed PDF Archived: {{ contract.signed_pdf_uploaded_at.strftime('%d %b %Y %H:%M UTC') }} ({{ contract.signed_pdf_uploaded_by or 'Uploaded' }})
           {% endif %}
         </div>
       </td>

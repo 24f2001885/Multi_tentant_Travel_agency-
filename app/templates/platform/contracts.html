@@ -90,14 +90,14 @@
       <i class="bi bi-file-earmark-plus me-2 text-primary"></i>Create &amp; Issue Contract to Organization
     </div>
     <div class="card-body">
-      <form method="POST" action="{{ url_for('platform.platform_contracts') }}" class="row g-3">
+      <form method="POST" action="{{ url_for('platform.platform_contracts') }}" enctype="multipart/form-data" class="row g-3">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
         <input type="hidden" name="form_kind" value="contract"/>
         <div class="col-md-4">
           <label class="form-label small fw-semibold">Target Organization</label>
-          <select name="organization_id" class="form-select form-select-sm" required>
+          <select name="organization_id" id="pfContractOrgSelect" class="form-select form-select-sm" required>
             {% for o in orgs %}
-              <option value="{{ o.id }}" {{ 'selected' if selected_org_id == (o.id|string) else '' }}>{{ o.name }} ({{ o.subscription_tier|title }})</option>
+              <option value="{{ o.id }}" data-name="{{ o.name }}" data-tier="{{ o.subscription_tier or 'enterprise' }}" {{ 'selected' if selected_org_id == (o.id|string) else '' }}>{{ o.name }} ({{ o.subscription_tier|title }})</option>
             {% endfor %}
           </select>
         </div>
@@ -120,6 +120,28 @@
             <option value="postpaid">postpaid</option>
             <option value="prepaid">prepaid</option>
           </select>
+        </div>
+
+        <div class="col-md-4">
+          <label class="form-label small fw-semibold">Agency Legal Name <span class="text-muted fw-normal">(Varies per agency)</span></label>
+          <input type="text" name="agency_legal_name" id="pfAgencyLegalName" class="form-control form-control-sm" placeholder="e.g. Summit Expeditions Pvt. Ltd.">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small fw-semibold">Agency Registered Address <span class="text-muted fw-normal">(Varies per agency)</span></label>
+          <input type="text" name="agency_address" class="form-control form-control-sm" placeholder="Street, City, State, PIN">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small fw-semibold">Signatory Designation <span class="text-muted fw-normal">(Varies per agency)</span></label>
+          <input type="text" name="agency_signatory_title" class="form-control form-control-sm" placeholder="Founder / Managing Director">
+        </div>
+
+        <div class="col-md-6">
+          <label class="form-label small fw-semibold">External PDF Signing Link (URL)</label>
+          <input type="url" name="signing_link_url" class="form-control form-control-sm" placeholder="https://sign.example.com/contract/...">
+        </div>
+        <div class="col-md-6">
+          <label class="form-label small fw-semibold">Upload Pre-Signed PDF (Optional .pdf)</label>
+          <input type="file" name="signed_pdf" accept=".pdf,application/pdf" class="form-control form-control-sm">
         </div>
 
         <div class="col-md-2">
@@ -181,8 +203,9 @@
         </div>
 
         <div class="col-md-8">
-          <label class="form-label small fw-semibold">Commercial Terms &amp; Special Clauses</label>
-          <textarea name="commercial_terms" rows="2" class="form-control form-control-sm" placeholder="Custom settlement cycle, domain SLA, messaging quota overage rules..."></textarea>
+          <label class="form-label small fw-semibold">Pre-Written Commercial Clauses &amp; Terms <span class="text-muted fw-normal">(Field variables auto-fill per agency)</span></label>
+          <textarea name="commercial_terms" rows="4" class="form-control form-control-sm font-monospace">{{ master_clauses_template }}</textarea>
+          <div class="form-text">Available variables: <code>{% for v in contract_template_vars %}{{ '{{ ' ~ v ~ ' }}' }}{% if not loop.last %}, {% endif %}{% endfor %}</code></div>
         </div>
         <div class="col-md-4 d-flex flex-column justify-content-end gap-1">
           <div class="form-check">
@@ -199,6 +222,51 @@
     </div>
   </div>
 </div>
+
+<!-- Default Pre-Written Master Contract Clauses Template -->
+<div class="card mb-4">
+  <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
+    <div>
+      <h6 class="fw-bold mb-0"><i class="bi bi-file-code me-1 text-primary"></i>Pre-Written Master Contract Clauses Template (Agency Field Variables)</h6>
+      <small class="text-muted">Edit the shared legal clauses once; per-agency details automatically populate when creating each contract PDF.</small>
+    </div>
+  </div>
+  <div class="card-body">
+    <form method="POST" action="{{ url_for('platform.platform_contracts') }}" class="row g-2">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+      <input type="hidden" name="form_kind" value="master_template"/>
+      <div class="col-12">
+        <textarea name="master_clauses_template" rows="6" class="form-control form-control-sm font-monospace" required>{{ master_clauses_template }}</textarea>
+      </div>
+      <div class="col-12 d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span class="small text-muted">Variables: <code>{% for v in contract_template_vars[:12] %}{{ '{{ ' ~ v ~ ' }}' }}{% if not loop.last %}, {% endif %}{% endfor %}</code> &hellip;</span>
+        <button type="submit" class="btn btn-sm btn-outline-primary">Save Pre-Written Clauses Template</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  const orgSel = document.getElementById('pfContractOrgSelect');
+  const legalInput = document.getElementById('pfAgencyLegalName');
+  function syncOrgDefaults() {
+    if (!orgSel) return;
+    const opt = orgSel.options[orgSel.selectedIndex];
+    if (!opt) return;
+    if (legalInput && !legalInput.dataset.touched) {
+      legalInput.value = opt.dataset.name || '';
+    }
+  }
+  if (legalInput) {
+    legalInput.addEventListener('input', () => { legalInput.dataset.touched = '1'; });
+  }
+  if (orgSel) {
+    orgSel.addEventListener('change', syncOrgDefaults);
+    syncOrgDefaults();
+  }
+});
+</script>
 
 <!-- Contracts Ledger -->
 <div class="card mb-4">
@@ -231,6 +299,7 @@
               <a href="{{ url_for('platform.organization_detail', id=c.organization_id) }}#agency-contract" class="fw-semibold text-decoration-none">
                 {{ c.organization.name if c.organization else c.organization_id }}
               </a>
+              {% if c.agency_legal_name %}<div class="text-muted">{{ c.agency_legal_name }}</div>{% endif %}
             </td>
             <td>{{ c.title }}</td>
             <td>{{ c.subscription_tier|title }} / <code>{{ c.billing_mode }}</code> ({{ c.billing_cycle }})</td>
@@ -250,10 +319,21 @@
               {% else %}
                 —
               {% endif %}
+              {% if c.signed_pdf_path %}
+                <div><span class="badge bg-success-subtle text-success border border-success-subtle">Signed PDF</span></div>
+              {% endif %}
             </td>
             <td class="pe-3">
-              <div class="d-flex flex-wrap gap-1">
-                <a href="{{ url_for('platform.platform_contract_pdf', contract_id=c.id) }}" class="btn btn-sm btn-outline-secondary">PDF</a>
+              <div class="d-flex flex-wrap gap-1 mb-1">
+                <a href="{{ url_for('platform.platform_contract_pdf', contract_id=c.id, inline=1) }}" target="_blank" class="btn btn-sm btn-outline-primary">View PDF</a>
+                <a href="{{ url_for('platform.platform_contract_pdf', contract_id=c.id) }}" class="btn btn-sm btn-outline-secondary">Download PDF</a>
+                {% if c.signing_link_url %}
+                  <a href="{{ c.signing_link_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-dark">Sign Link &nearr;</a>
+                {% endif %}
+                {% if c.signed_pdf_path %}
+                  <a href="{{ url_for('platform.platform_contract_pdf', contract_id=c.id, kind='signed', inline=1) }}" target="_blank" class="btn btn-sm btn-success">View Signed</a>
+                  <a href="{{ url_for('platform.platform_contract_pdf', contract_id=c.id, kind='signed') }}" class="btn btn-sm btn-outline-success">DL Signed</a>
+                {% endif %}
                 {% if c.status == 'draft' %}
                   <form method="POST" action="{{ url_for('platform.organization_contract_action', id=c.organization_id, contract_id=c.id) }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
@@ -287,6 +367,14 @@
                   </form>
                 {% endif %}
               </div>
+              <form method="POST" action="{{ url_for('platform.organization_contract_action', id=c.organization_id, contract_id=c.id) }}" enctype="multipart/form-data" class="d-flex flex-wrap gap-1 align-items-center mt-1">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <input type="hidden" name="action" value="update_signing"/>
+                <input type="hidden" name="next" value="contracts"/>
+                <input type="url" name="signing_link_url" value="{{ c.signing_link_url or '' }}" placeholder="https://sign-link..." class="form-control form-control-sm" style="width: 170px;" title="PDF signing link URL">
+                <input type="file" name="signed_pdf" accept=".pdf,application/pdf" class="form-control form-control-sm" style="width: 165px;" title="Upload signed PDF">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Save Link/PDF</button>
+              </form>
             </td>
           </tr>
           {% else %}

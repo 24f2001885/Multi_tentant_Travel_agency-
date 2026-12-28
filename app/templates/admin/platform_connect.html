@@ -54,33 +54,56 @@
           <strong class="text-dark"><i class="bi bi-file-earmark-check me-1"></i>Contract Awaiting Your Acceptance: <code>{{ pc.contract_number }}</code></strong>
           <div class="small text-muted">{{ pc.title }}</div>
         </div>
-        <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=pc.id) }}" class="btn btn-sm btn-outline-dark">
-          <i class="bi bi-file-pdf me-1"></i>Preview Contract PDF
-        </a>
+        <div class="d-flex flex-wrap gap-1">
+          <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=pc.id, inline=1) }}" target="_blank" class="btn btn-sm btn-outline-primary">
+            <i class="bi bi-eye me-1"></i>View Contract PDF
+          </a>
+          <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=pc.id) }}" class="btn btn-sm btn-outline-dark">
+            <i class="bi bi-download me-1"></i>Download Contract PDF
+          </a>
+          {% if pc.signing_link_url %}
+            <a href="{{ pc.signing_link_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary fw-semibold">
+              <i class="bi bi-pen me-1"></i>Sign Contract PDF &nearr;
+            </a>
+          {% endif %}
+          {% if pc.signed_pdf_path %}
+            <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=pc.id, kind='signed', inline=1) }}" target="_blank" class="btn btn-sm btn-success">
+              View Signed PDF
+            </a>
+          {% endif %}
+        </div>
       </div>
       <div class="card-body">
         <div class="row g-3 small mb-3">
+          <div class="col-md-3"><strong>Agency Legal Name &amp; Address:</strong><br>{{ pc.agency_legal_name or current_org.name }}<br><span class="text-muted">{{ pc.agency_address or 'On-file Registered Office' }}</span></div>
           <div class="col-md-3"><strong>Plan &amp; Mode:</strong><br>{{ pc.subscription_tier|title }} / {{ pc.billing_mode|upper }} ({{ billing_cycle_labels.get(pc.billing_cycle, pc.billing_cycle) }})</div>
-          <div class="col-md-3"><strong>Monthly Rent &amp; Add-on:</strong><br>₹{{ "%.2f"|format(pc.monthly_rent) }} + ₹{{ "%.2f"|format(pc.feature_addon_fee) }}</div>
-          <div class="col-md-3"><strong>Platform Commission:</strong><br>{{ "%.2f"|format(pc.platform_commission_pct) }}% per booking</div>
+          <div class="col-md-3"><strong>Monthly Rent &amp; Add-on:</strong><br>₹{{ "%.2f"|format(pc.monthly_rent) }} + ₹{{ "%.2f"|format(pc.feature_addon_fee) }} &bull; {{ "%.2f"|format(pc.platform_commission_pct) }}% comm.</div>
           <div class="col-md-3"><strong>Messaging Quota &amp; SLA:</strong><br>{{ pc.monthly_quota_units }} units/mo &bull; {{ "%.2f"|format(pc.sla_uptime_pct) }}% SLA</div>
-          <div class="col-12"><strong>Commercial Clauses:</strong><br><span class="text-muted" style="white-space: pre-wrap;">{{ pc.commercial_terms or 'Standard TMA Platform Master Services Agreement & Billing Schedule.' }}</span></div>
+          <div class="col-12"><strong>Commercial Clauses (Tailored to {{ current_org.name }}):</strong><br><div class="border rounded bg-light p-2 mt-1 text-dark" style="white-space: pre-wrap;">{{ rendered_clauses_map.get(pc.id|string, pc.commercial_terms or 'Standard TMA Platform Master Services Agreement & Billing Schedule.') }}</div></div>
         </div>
-        <form method="POST" action="{{ url_for('admin.accept_platform_contract', contract_id=pc.id) }}" class="row g-2 align-items-end border-top pt-3">
+        <form method="POST" action="{{ url_for('admin.accept_platform_contract', contract_id=pc.id) }}" enctype="multipart/form-data" class="row g-2 align-items-end border-top pt-3">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-          <div class="col-md-4">
+          <div class="col-md-3">
             <label class="form-label small fw-semibold">Authorized Signatory Name</label>
             <input type="text" name="accepted_by_name" value="{{ current_user.name }}" class="form-control form-control-sm" required>
           </div>
-          <div class="col-md-5">
+          <div class="col-md-2">
+            <label class="form-label small fw-semibold">Designation</label>
+            <input type="text" name="agency_signatory_title" value="{{ pc.agency_signatory_title or '' }}" placeholder="Director / Owner" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-3">
+            <label class="form-label small fw-semibold">Upload Signed PDF (Optional .pdf)</label>
+            <input type="file" name="signed_pdf" accept=".pdf,application/pdf" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-2">
             <div class="form-check">
               <input class="form-check-input" type="checkbox" name="confirm_acceptance" id="confirmAccept_{{ pc.id }}" required>
               <label class="form-check-label small" for="confirmAccept_{{ pc.id }}">
-                I accept contract <strong>{{ pc.contract_number }}</strong> and authorize alignment of billing settings.
+                Accept <strong>{{ pc.contract_number }}</strong>
               </label>
             </div>
           </div>
-          <div class="col-md-3 d-grid">
+          <div class="col-md-2 d-grid">
             <button type="submit" class="btn btn-sm btn-success fw-semibold">
               <i class="bi bi-check2-circle me-1"></i>Accept &amp; Activate
             </button>
@@ -95,40 +118,82 @@
     <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
       <h5 class="mb-0 fw-bold"><i class="bi bi-file-earmark-text me-2 text-primary"></i>Agency &harr; Platform Contract &amp; Billing Terms</h5>
       {% if active_contract %}
-        <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=active_contract.id) }}" class="btn btn-sm btn-outline-primary">
-          <i class="bi bi-download me-1"></i>Download Active Contract PDF
-        </a>
+        <div class="d-flex flex-wrap gap-1">
+          <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=active_contract.id, inline=1) }}" target="_blank" class="btn btn-sm btn-outline-primary">
+            <i class="bi bi-eye me-1"></i>View Contract PDF
+          </a>
+          <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=active_contract.id) }}" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-download me-1"></i>Download PDF
+          </a>
+          {% if active_contract.signing_link_url %}
+            <a href="{{ active_contract.signing_link_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-dark">
+              <i class="bi bi-pen me-1"></i>Signing Link &nearr;
+            </a>
+          {% endif %}
+          {% if active_contract.signed_pdf_path %}
+            <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=active_contract.id, kind='signed', inline=1) }}" target="_blank" class="btn btn-sm btn-success">
+              View Signed PDF
+            </a>
+            <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=active_contract.id, kind='signed') }}" class="btn btn-sm btn-outline-success">
+              Download Signed PDF
+            </a>
+          {% endif %}
+        </div>
       {% endif %}
     </div>
     <div class="card-body">
       {% if active_contract %}
         <div class="row g-3 small mb-3 p-3 bg-light rounded border">
-          <div class="col-md-4"><strong>Contract Reference:</strong><br><code>{{ active_contract.contract_number }}</code> &mdash; {{ active_contract.title }}</div>
+          <div class="col-md-4"><strong>Contract Reference &amp; Legal Entity:</strong><br><code>{{ active_contract.contract_number }}</code> &mdash; {{ active_contract.title }}<br><span class="text-muted">{{ active_contract.agency_legal_name or current_org.name }}</span></div>
           <div class="col-md-2"><strong>Billing Mode / Cycle:</strong><br>{{ active_contract.billing_mode|upper }} / {{ billing_cycle_labels.get(active_contract.billing_cycle, active_contract.billing_cycle) }}</div>
           <div class="col-md-2"><strong>Monthly Rent + Add-on:</strong><br>₹{{ "%.2f"|format(active_contract.monthly_rent) }} + ₹{{ "%.2f"|format(active_contract.feature_addon_fee) }}</div>
           <div class="col-md-2"><strong>Commission / SLA:</strong><br>{{ "%.2f"|format(active_contract.platform_commission_pct) }}% &bull; {{ "%.2f"|format(active_contract.sla_uptime_pct) }}% SLA</div>
           <div class="col-md-2"><strong>Valid Dates:</strong><br>{{ active_contract.start_date.strftime('%d %b %Y') }} &rarr; {{ active_contract.end_date.strftime('%d %b %Y') if active_contract.end_date else 'Evergreen' }}</div>
+          <div class="col-12 border-top pt-2">
+            <strong>Executed Clauses:</strong>
+            <div class="text-muted mt-1" style="white-space: pre-wrap;">{{ rendered_clauses_map.get(active_contract.id|string, active_contract.commercial_terms or '') }}</div>
+          </div>
         </div>
       {% else %}
-        <p class="small text-muted mb-3">No active signed contract yet. When the Platform Operator sends an agreement for review, it will appear above for electronic acceptance.</p>
+        <p class="small text-muted mb-3">No active signed contract yet. When the Platform Operator sends an agreement for review, it will appear above for electronic &amp; PDF signature acceptance.</p>
       {% endif %}
 
       <div class="table-responsive">
         <table class="table table-sm table-hover align-middle mb-0 small">
           <thead class="table-light">
-            <tr><th>Contract #</th><th>Title</th><th>Tier / Mode</th><th>Rent + Add-on</th><th>Commission</th><th>Dates</th><th>Status</th><th>PDF</th></tr>
+            <tr><th>Contract #</th><th>Title &amp; Legal Entity</th><th>Tier / Mode</th><th>Rent + Add-on</th><th>Commission</th><th>Dates</th><th>Status</th><th>PDF / Signing / Archive</th></tr>
           </thead>
           <tbody>
             {% for c in visible_contracts %}
             <tr>
               <td><code>{{ c.contract_number }}</code></td>
-              <td class="fw-semibold">{{ c.title }}</td>
+              <td class="fw-semibold">{{ c.title }}{% if c.agency_legal_name %}<div class="small text-muted fw-normal">{{ c.agency_legal_name }}</div>{% endif %}</td>
               <td>{{ c.subscription_tier|title }} / <code>{{ c.billing_mode }}</code></td>
               <td>₹{{ "%.2f"|format(c.monthly_rent) }} + ₹{{ "%.2f"|format(c.feature_addon_fee) }}</td>
               <td>{{ "%.2f"|format(c.platform_commission_pct) }}%</td>
               <td>{{ c.start_date.strftime('%Y-%m-%d') }} &rarr; {{ c.end_date.strftime('%Y-%m-%d') if c.end_date else 'Evergreen' }}</td>
-              <td><span class="badge bg-{{ 'success' if c.status == 'active' else ('warning text-dark' if c.status == 'pending_acceptance' else 'secondary') }}">{{ c.status|replace('_', ' ') }}</span></td>
-              <td><a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=c.id) }}" class="btn btn-sm btn-outline-secondary">PDF</a></td>
+              <td>
+                <span class="badge bg-{{ 'success' if c.status == 'active' else ('warning text-dark' if c.status == 'pending_acceptance' else 'secondary') }}">{{ c.status|replace('_', ' ') }}</span>
+                {% if c.signed_pdf_path %}<div><span class="badge bg-success-subtle text-success border border-success-subtle mt-1">Signed PDF</span></div>{% endif %}
+              </td>
+              <td>
+                <div class="d-flex flex-wrap gap-1 mb-1">
+                  <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=c.id, inline=1) }}" target="_blank" class="btn btn-sm btn-outline-primary">View PDF</a>
+                  <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=c.id) }}" class="btn btn-sm btn-outline-secondary">Download</a>
+                  {% if c.signing_link_url %}
+                    <a href="{{ c.signing_link_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-dark">Sign Link &nearr;</a>
+                  {% endif %}
+                  {% if c.signed_pdf_path %}
+                    <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=c.id, kind='signed', inline=1) }}" target="_blank" class="btn btn-sm btn-success">View Signed</a>
+                    <a href="{{ url_for('admin.download_platform_contract_pdf', contract_id=c.id, kind='signed') }}" class="btn btn-sm btn-outline-success">DL Signed</a>
+                  {% endif %}
+                </div>
+                <form method="POST" action="{{ url_for('admin.upload_signed_platform_contract_pdf', contract_id=c.id) }}" enctype="multipart/form-data" class="d-flex gap-1 align-items-center">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                  <input type="file" name="signed_pdf" accept=".pdf,application/pdf" class="form-control form-control-sm" style="width: 170px;" required>
+                  <button type="submit" class="btn btn-sm btn-outline-success">Upload Signed</button>
+                </form>
+              </td>
             </tr>
             {% else %}
             <tr><td colspan="8" class="text-center py-3 text-muted">No contracts issued yet.</td></tr>

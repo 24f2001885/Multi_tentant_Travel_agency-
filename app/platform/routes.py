@@ -1840,9 +1840,20 @@ def organization_create_contract(id: uuid.UUID) -> Any:
                 notice_period_days=int(notice_raw or 30),
                 sla_uptime_pct=Decimal(sla_raw or "99.90"),
                 commercial_terms=request.form.get("commercial_terms", ""),
+                agency_legal_name=request.form.get("agency_legal_name", ""),
+                agency_address=request.form.get("agency_address", ""),
+                agency_signatory_title=request.form.get("agency_signatory_title", ""),
+                signing_link_url=request.form.get("signing_link_url", ""),
                 initial_status=request.form.get("initial_status", "pending_acceptance"),
                 admin_id=admin.id,
             )
+            signed_pdf_file = request.files.get("signed_pdf")
+            if signed_pdf_file and getattr(signed_pdf_file, "filename", ""):
+                contract_connect_service.save_signed_contract_pdf(
+                    contract,
+                    signed_pdf_file,
+                    uploaded_by=f"Platform Admin ({admin.name})",
+                )
             db.session.add(
                 PlatformAccessLog(
                     platform_admin_id=admin.id,
@@ -1898,6 +1909,23 @@ def organization_contract_action(id: uuid.UUID, contract_id: uuid.UUID) -> Any:
                 reason = request.form.get("termination_reason", "").strip()
                 c = contract_connect_service.terminate_contract(contract_id, org.id, reason=reason)
                 msg = f"Contract {c.contract_number} terminated."
+            elif action == "update_signing":
+                c = contract_connect_service.update_contract_signing_details(
+                    contract_id,
+                    org.id,
+                    signing_link_url=request.form.get("signing_link_url"),
+                    agency_legal_name=request.form.get("agency_legal_name"),
+                    agency_address=request.form.get("agency_address"),
+                    agency_signatory_title=request.form.get("agency_signatory_title"),
+                )
+                signed_pdf_file = request.files.get("signed_pdf")
+                if signed_pdf_file and getattr(signed_pdf_file, "filename", ""):
+                    contract_connect_service.save_signed_contract_pdf(
+                        c,
+                        signed_pdf_file,
+                        uploaded_by=f"Platform Admin ({admin.name})",
+                    )
+                msg = f"Updated signing details / PDF archive for contract {c.contract_number}."
             else:
                 raise ValueError(f"Unsupported contract action: '{action}'.")
 
@@ -1921,31 +1949,31 @@ def organization_contract_action(id: uuid.UUID, contract_id: uuid.UUID) -> Any:
 @platform_bp.route("/contracts/<uuid:contract_id>/pdf", methods=["GET"])
 @platform_admin_required
 def platform_contract_pdf(contract_id: uuid.UUID) -> Any:
-    """Downloads or renders the official PDF for a Platform <-> Agency contract."""
+    """Views (inline=1) or downloads the generated or signed PDF for a Platform <-> Agency contract."""
     from flask import Response
     from app.models.agency_platform import AgencyContract
     from app.services import contract_connect_service
 
+    kind = (request.args.get("kind") or "generated").strip().lower()
+    inline = (request.args.get("inline") or "").strip().lower() in ("1", "true", "yes")
     with tenant_bypass():
         contract = db.get_or_404(AgencyContract, contract_id)
         org = db.get_or_404(Organization, contract.organization_id)
-        pdf_bytes = None
-        if contract.pdf_path:
-            abs_p = (
-                contract.pdf_path
-                if os.path.isabs(contract.pdf_path)
-                else os.path.join(os.getcwd(), contract.pdf_path)
+        try:
+            pdf_bytes = contract_connect_service.load_contract_pdf_bytes(
+                contract,
+                org,
+                kind="signed" if kind == "signed" else "generated",
             )
-            if os.path.exists(abs_p):
-                with open(abs_p, "rb") as fh:
-                    pdf_bytes = fh.read()
-        if pdf_bytes is None:
-            pdf_bytes = contract_connect_service.render_contract_pdf(contract, org)
             db.session.commit()
+        except FileNotFoundError:
+            abort(404)
+    disposition = "inline" if inline else "attachment"
+    suffix = "_signed" if kind == "signed" else ""
     return Response(
         pdf_bytes,
         mimetype="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{contract.contract_number}.pdf"'},
+        headers={"Content-Disposition": f'{disposition}; filename="{contract.contract_number}{suffix}.pdf"'},
     )
 
 
@@ -2089,6 +2117,18 @@ def platform_contracts() -> Any:
     with tenant_bypass():
         if request.method == "POST":
             form_kind = (request.form.get("form_kind") or "contract").strip()
+            if form_kind == "master_template":
+                try:
+                    contract_connect_service.save_master_contract_clauses_template(
+                        request.form.get("master_clauses_template", "")
+                    )
+                    db.session.commit()
+                    flash("Saved pre-written Master Contract Clauses template with field variables.", "success")
+                except Exception as exc:
+                    db.session.rollback()
+                    flash(f"Could not save master contract template: {exc}", "danger")
+                return redirect(url_for("platform.platform_contracts"))
+
             target_org_raw = (request.form.get("organization_id") or "").strip()
             try:
                 target_org_id = uuid.UUID(target_org_raw)
@@ -2157,9 +2197,20 @@ def platform_contracts() -> Any:
                     notice_period_days=int(notice_raw or 30),
                     sla_uptime_pct=Decimal(sla_raw or "99.90"),
                     commercial_terms=request.form.get("commercial_terms", ""),
+                    agency_legal_name=request.form.get("agency_legal_name", ""),
+                    agency_address=request.form.get("agency_address", ""),
+                    agency_signatory_title=request.form.get("agency_signatory_title", ""),
+                    signing_link_url=request.form.get("signing_link_url", ""),
                     initial_status=request.form.get("initial_status", "pending_acceptance"),
                     admin_id=admin.id,
                 )
+                signed_pdf_file = request.files.get("signed_pdf")
+                if signed_pdf_file and getattr(signed_pdf_file, "filename", ""):
+                    contract_connect_service.save_signed_contract_pdf(
+                        contract,
+                        signed_pdf_file,
+                        uploaded_by=f"Platform Admin ({admin.name})",
+                    )
                 db.session.add(
                     PlatformAccessLog(
                         platform_admin_id=admin.id,
@@ -2191,6 +2242,11 @@ def platform_contracts() -> Any:
     open_threads_count = sum(
         1 for t in all_threads if t.status in ("open", "awaiting_agency", "awaiting_platform")
     )
+    rendered_clauses_map = {
+        str(c.id): contract_connect_service.render_contract_clauses(c, c.organization)
+        for c in contracts
+        if c.organization is not None
+    }
     return render_template(
         "platform/contracts.html",
         admin=admin,
@@ -2206,6 +2262,9 @@ def platform_contracts() -> Any:
         billing_cycle_labels=contract_connect_service.BILLING_CYCLE_LABELS,
         thread_category_labels=contract_connect_service.THREAD_CATEGORY_LABELS,
         thread_status_labels=contract_connect_service.THREAD_STATUS_LABELS,
+        rendered_clauses_map=rendered_clauses_map,
+        master_clauses_template=contract_connect_service.get_master_contract_clauses_template(),
+        contract_template_vars=contract_connect_service.CONTRACT_TEMPLATE_VARIABLES,
         today_str=date.today().isoformat(),
     )
 

@@ -426,7 +426,7 @@
     <div class="collapse mb-4" id="newContractCollapse">
       <div class="border rounded p-3 bg-light">
         <h6 class="fw-bold mb-3">New Agency &harr; Platform Contract</h6>
-        <form method="POST" action="{{ url_for('platform.organization_create_contract', id=org.id) }}" class="row g-3">
+        <form method="POST" action="{{ url_for('platform.organization_create_contract', id=org.id) }}" enctype="multipart/form-data" class="row g-3">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
           <div class="col-md-5">
             <label class="form-label small fw-semibold">Contract Title</label>
@@ -455,6 +455,27 @@
                 <option value="{{ ck }}">{{ clabel }}</option>
               {% endfor %}
             </select>
+          </div>
+
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Agency Legal Name</label>
+            <input type="text" name="agency_legal_name" value="{{ org.name }}" class="form-control form-control-sm">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Agency Registered Address</label>
+            <input type="text" name="agency_address" class="form-control form-control-sm" placeholder="Registered office address">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Signatory Designation</label>
+            <input type="text" name="agency_signatory_title" class="form-control form-control-sm" placeholder="Founder / Managing Director">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">External PDF Signing Link (URL)</label>
+            <input type="url" name="signing_link_url" class="form-control form-control-sm" placeholder="https://sign.example.com/...">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Upload Pre-Signed PDF (Optional .pdf)</label>
+            <input type="file" name="signed_pdf" accept=".pdf,application/pdf" class="form-control form-control-sm">
           </div>
 
           <div class="col-md-2">
@@ -508,8 +529,8 @@
           </div>
 
           <div class="col-md-8">
-            <label class="form-label small fw-semibold">Commercial Terms &amp; Special Clauses</label>
-            <textarea name="commercial_terms" rows="2" class="form-control form-control-sm" placeholder="Custom settlement timeline, WhatsApp/SMS overage policy, custom domain SLA, payout frequency..."></textarea>
+            <label class="form-label small fw-semibold">Pre-Written Commercial Clauses &amp; Terms <span class="text-muted fw-normal">(Field variables auto-fill for {{ org.name }})</span></label>
+            <textarea name="commercial_terms" rows="4" class="form-control form-control-sm font-monospace">{{ master_clauses_template }}</textarea>
           </div>
           <div class="col-md-4 d-flex flex-column justify-content-end gap-1">
             <div class="form-check">
@@ -556,8 +577,16 @@
               {% endif %}
             </td>
             <td>
-              <div class="d-flex flex-wrap gap-1">
-                <a href="{{ url_for('platform.platform_contract_pdf', contract_id=c.id) }}" class="btn btn-sm btn-outline-secondary">PDF</a>
+              <div class="d-flex flex-wrap gap-1 mb-1">
+                <a href="{{ url_for('platform.platform_contract_pdf', contract_id=c.id, inline=1) }}" target="_blank" class="btn btn-sm btn-outline-primary">View PDF</a>
+                <a href="{{ url_for('platform.platform_contract_pdf', contract_id=c.id) }}" class="btn btn-sm btn-outline-secondary">Download PDF</a>
+                {% if c.signing_link_url %}
+                  <a href="{{ c.signing_link_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-dark">Sign Link &nearr;</a>
+                {% endif %}
+                {% if c.signed_pdf_path %}
+                  <a href="{{ url_for('platform.platform_contract_pdf', contract_id=c.id, kind='signed', inline=1) }}" target="_blank" class="btn btn-sm btn-success">View Signed</a>
+                  <a href="{{ url_for('platform.platform_contract_pdf', contract_id=c.id, kind='signed') }}" class="btn btn-sm btn-outline-success">DL Signed</a>
+                {% endif %}
                 {% if c.status == 'draft' %}
                   <form method="POST" action="{{ url_for('platform.organization_contract_action', id=org.id, contract_id=c.id) }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
@@ -580,6 +609,13 @@
                   </form>
                 {% endif %}
               </div>
+              <form method="POST" action="{{ url_for('platform.organization_contract_action', id=org.id, contract_id=c.id) }}" enctype="multipart/form-data" class="d-flex flex-wrap gap-1 align-items-center mt-1">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <input type="hidden" name="action" value="update_signing"/>
+                <input type="url" name="signing_link_url" value="{{ c.signing_link_url or '' }}" placeholder="https://sign-link..." class="form-control form-control-sm" style="width: 155px;">
+                <input type="file" name="signed_pdf" accept=".pdf,application/pdf" class="form-control form-control-sm" style="width: 155px;">
+                <button type="submit" class="btn btn-sm btn-outline-secondary">Save Link/PDF</button>
+              </form>
             </td>
           </tr>
           {% else %}
