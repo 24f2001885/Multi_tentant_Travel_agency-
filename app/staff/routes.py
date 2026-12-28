@@ -373,6 +373,7 @@ def trek_content(trek_id):
     itinerary = itinerary_service.get_itinerary(trek)
     base_url = f"/staff/treks/{id_codec.encode(trek.id)}/content"
     active_tab = request.args.get("tab", "itinerary").strip().lower()
+    gallery_ctx = media_service.get_gallery_context(trek)
     return render_template(
         "staff/trek_manage.html",
         trek=trek,
@@ -380,6 +381,7 @@ def trek_content(trek_id):
         base_url=base_url,
         can_edit_content=True,
         active_tab=active_tab,
+        **gallery_ctx,
     )
 
 
@@ -559,41 +561,84 @@ def staff_media_upload(trek_id):
         if f:
             files = [f]
 
-    group_select = request.form.get("group_select", "").strip()
-    custom_group = request.form.get("custom_group", "").strip()
-    group = custom_group if group_select == "__custom__" else (group_select or request.form.get("group", "")).strip()
-
-    base_caption = request.form.get("caption", "").strip()
-
     if not files or all(not f.filename for f in files):
         flash("No valid image files selected.", "danger")
         return redirect(url_for("staff.trek_content", trek_id=g.trek.id, tab="gallery"))
 
-    uploaded_count = 0
-    errors = []
-
-    for file in files:
-        if not file or not file.filename:
-            continue
-        if group and base_caption:
-            full_caption = f"[{group}] {base_caption}"
-        elif group:
-            full_caption = f"[{group}]"
-        else:
-            full_caption = base_caption or None
-
-        try:
-            media_service.save_upload(g.trek, file, current_user, full_caption)
-            uploaded_count += 1
-        except media_service.InvalidMediaError as exc:
-            errors.append(f"{file.filename}: {str(exc)}")
-
+    uploaded_count, errors = media_service.handle_gallery_upload(
+        g.trek, request.form, files, current_user
+    )
     if uploaded_count > 0:
         db.session.commit()
         flash(f"{uploaded_count} photo(s) uploaded successfully.", "success")
     if errors:
         flash(f"Some files could not be uploaded: {'; '.join(errors)}", "danger")
 
+    return redirect(url_for("staff.trek_content", trek_id=g.trek.id, tab="gallery"))
+
+
+@staff_bp.route("/treks/<hashid:trek_id>/content/media/add-past", methods=["POST"])
+@login_required
+@role_required("staff")
+@approved_staff_required
+@requires_capability("treks.edit_content")
+@trek_content_editor_required
+def staff_media_add_past(trek_id):
+    raw_ids = request.form.getlist("media_ids") or [request.form.get("source_media_id", "")]
+    added = media_service.handle_add_past_media(g.trek, raw_ids, current_user)
+    if added > 0:
+        db.session.commit()
+        flash(f"Added {added} past photo(s) to this trek's gallery.", "success")
+    else:
+        flash("Select at least one past photo to add.", "warning")
+    return redirect(url_for("staff.trek_content", trek_id=g.trek.id, tab="gallery"))
+
+
+@staff_bp.route("/treks/<hashid:trek_id>/content/media/bulk-delete", methods=["POST"])
+@login_required
+@role_required("staff")
+@approved_staff_required
+@requires_capability("treks.edit_content")
+@trek_content_editor_required
+def staff_media_bulk_delete(trek_id):
+    raw_ids = request.form.getlist("media_ids")
+    removed = media_service.handle_bulk_delete_media(g.trek, raw_ids)
+    if removed > 0:
+        db.session.commit()
+        flash(f"Removed {removed} photo(s) from gallery.", "info")
+    else:
+        flash("Select at least one photo to remove.", "warning")
+    return redirect(url_for("staff.trek_content", trek_id=g.trek.id, tab="gallery"))
+
+
+@staff_bp.route("/treks/<hashid:trek_id>/content/media/cover/delete", methods=["POST"])
+@login_required
+@role_required("staff")
+@approved_staff_required
+@requires_capability("treks.edit_content")
+@trek_content_editor_required
+def staff_media_cover_delete(trek_id):
+    if media_service.remove_cover_thumbnail(g.trek, current_app.root_path):
+        db.session.commit()
+        flash("Cover thumbnail removed.", "info")
+    else:
+        flash("No cover thumbnail set for this trek.", "warning")
+    return redirect(url_for("staff.trek_content", trek_id=g.trek.id, tab="gallery"))
+
+
+@staff_bp.route("/treks/<hashid:trek_id>/content/media/review-photos/<uuid:review_id>/delete", methods=["POST"])
+@login_required
+@role_required("staff")
+@approved_staff_required
+@requires_capability("treks.edit_content")
+@trek_content_editor_required
+def staff_media_review_photo_delete(trek_id, review_id):
+    from app.models.trek_review import TrekReview
+
+    review = TrekReview.query.filter_by(id=review_id, trek_id=g.trek.id).first_or_404()
+    media_service.remove_review_photo(review)
+    db.session.commit()
+    flash("Past trip photo removed from explorer review.", "info")
     return redirect(url_for("staff.trek_content", trek_id=g.trek.id, tab="gallery"))
 
 
@@ -609,7 +654,7 @@ def staff_media_caption(trek_id, media_id):
     media_service.update_caption(media, caption)
     db.session.commit()
     flash("Caption updated.", "success")
-    return redirect(url_for("staff.trek_content", trek_id=g.trek.id))
+    return redirect(url_for("staff.trek_content", trek_id=g.trek.id, tab="gallery"))
 
 
 @staff_bp.route("/treks/<hashid:trek_id>/content/media/<uuid:media_id>/move", methods=["POST"])
@@ -623,7 +668,7 @@ def staff_media_move(trek_id, media_id):
     direction = request.form.get("direction", "left").strip()
     media_service.move(media, direction)
     db.session.commit()
-    return redirect(url_for("staff.trek_content", trek_id=g.trek.id))
+    return redirect(url_for("staff.trek_content", trek_id=g.trek.id, tab="gallery"))
 
 
 @staff_bp.route("/treks/<hashid:trek_id>/content/media/<uuid:media_id>/delete", methods=["POST"])
@@ -637,7 +682,7 @@ def staff_media_delete(trek_id, media_id):
     media_service.delete_media(media)
     db.session.commit()
     flash("Image deleted.", "info")
-    return redirect(url_for("staff.trek_content", trek_id=g.trek.id))
+    return redirect(url_for("staff.trek_content", trek_id=g.trek.id, tab="gallery"))
 
 
 # Dedicated Staff -> Platform Helpdesk & Issue Escalation (P29)

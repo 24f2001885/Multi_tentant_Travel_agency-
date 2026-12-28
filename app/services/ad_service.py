@@ -39,10 +39,12 @@ def get_frontpage_photo_strip(org_id: Optional[uuid.UUID], limit: int = 12) -> L
     )
     items: List[Dict[str, Any]] = []
     for media, trek in rows:
+        raw_url = (media.asset_url or "").strip()
+        resolved_url = raw_url if raw_url.startswith(("/", "http://", "https://")) else f"/media/{media.id}"
         items.append(
             {
                 "id": str(media.id),
-                "asset_url": media.asset_url,
+                "asset_url": resolved_url,
                 "caption": media.caption or trek.name,
                 "trek_id": trek.id,
                 "trek_name": trek.name,

@@ -156,3 +156,112 @@ def test_path_traversal_protection(app, org_a, make_user, make_trek, tmp_path, m
 
         with pytest.raises(PermissionError):
             media_service.open_for_serving(media)
+
+
+def test_upload_body_limits_and_413_handler(app, client_a, monkeypatch):
+    """Nginx client_max_body_size exceeds Flask MAX_CONTENT_LENGTH and 413 renders friendly message."""
+    import re
+    from pathlib import Path
+
+    assert app.config["MAX_CONTENT_LENGTH"] == 50 * 1024 * 1024
+
+    nginx_conf = Path(app.root_path).parent / "nginx" / "tma_production.conf"
+    conf_text = nginx_conf.read_text(encoding="utf-8")
+    match = re.search(r"client_max_body_size\s+(\d+)M;", conf_text)
+    assert match is not None
+    nginx_mb = int(match.group(1))
+    assert nginx_mb * 1024 * 1024 > app.config["MAX_CONTENT_LENGTH"]
+
+    monkeypatch.setitem(app.config, "MAX_CONTENT_LENGTH", 1024)
+    resp = client_a.post(
+        "/login",
+        data={"email": "a" * 2048},
+    )
+    assert resp.status_code == 413
+    assert b"maximum allowed request size" in resp.data
+
+
+def test_add_past_org_media_bulk_delete_review_photo_and_cover_removal(
+    app, org_a, org_b, make_user, make_trek, tmp_path, monkeypatch
+):
+    """Covers reusing past org photos, bulk deletion, review trip photo cleanup, and cover removal."""
+    monkeypatch.setenv("MEDIA_STORAGE_PATH", str(tmp_path))
+
+    with app.app_context(), tenant_context(org_a.id):
+        from app.models.trek_review import TrekReview
+
+        u = make_user(org_a)
+        past_trek = db.session.get(Trek, make_trek(org_a, name="Past Ridge Trek").id)
+        cur_trek = db.session.get(Trek, make_trek(org_a, name="Current Peak Trek").id)
+        cur_trek.thumbnail_filename = "cover_sample.jpg"
+
+        thumb_dir = os.path.join(app.root_path, "static", "uploads", "treks")
+        os.makedirs(thumb_dir, exist_ok=True)
+        thumb_path = os.path.join(thumb_dir, "cover_sample.jpg")
+        with open(thumb_path, "wb") as fh:
+            fh.write(b"dummy")
+
+        db.session.flush()
+
+        # Upload RGBA PNG to verify mode handling + past org listing
+        rgba_img = Image.new("RGBA", (80, 60), (10, 120, 220, 180))
+        rgba_buf = io.BytesIO()
+        rgba_img.save(rgba_buf, format="PNG")
+        rgba_buf.seek(0)
+        past_m = media_service.save_upload(past_trek, rgba_buf, u, caption="[Summit Views] Past view")
+        db.session.flush()
+
+        # List past org media & attach to current trek
+        past_list = media_service.list_past_org_media(cur_trek)
+        assert any(item.id == past_m.id for item in past_list)
+
+        added = media_service.handle_add_past_media(cur_trek, [str(past_m.id)], u)
+        assert added == 1
+        db.session.flush()
+        assert len(cur_trek.media) == 1
+        copied_m = cur_trek.media[0]
+        assert copied_m.id != past_m.id
+
+        # Review photo cleanup clears both review.image_url and linked TrekMedia
+        rev_buf = _make_dummy_image(format="JPEG")
+        rev_m = media_service.save_upload(cur_trek, rev_buf, u, caption="Explorer memory")
+        db.session.flush()
+        rev = TrekReview(
+            organization_id=org_a.id,
+            trek_id=cur_trek.id,
+            user_id=u.id,
+            rating=5,
+            comment="Amazing trail!",
+            image_url=f"/media/{rev_m.id}",
+        )
+        db.session.add(rev)
+        db.session.flush()
+
+        assert len(media_service.list_review_photos(cur_trek)) == 1
+        media_service.remove_review_photo(rev)
+        assert rev.image_url is None
+        assert TrekMedia.query.filter_by(id=rev_m.id).first() is None
+
+        # Bulk remove gallery photo keeps source past_trek media intact
+        removed = media_service.handle_bulk_delete_media(cur_trek, [str(copied_m.id)])
+        assert removed == 1
+        assert TrekMedia.query.filter_by(id=past_m.id).first() is not None
+
+        # Remove cover thumbnail cleanly
+        assert media_service.remove_cover_thumbnail(cur_trek, app.root_path) is True
+        assert cur_trek.thumbnail_filename is None
+        assert not os.path.exists(thumb_path)
+
+    # Cross-tenant past media attachment is blocked
+    with app.app_context(), tenant_context(org_b.id):
+        other_user = make_user(org_b, email="other_org_media@example.com")
+        other_trek = make_trek(org_b, name="Other Org Trek")
+        other_buf = _make_dummy_image(format="JPEG")
+        other_m = media_service.save_upload(other_trek, other_buf, other_user, caption="Org B")
+        db.session.commit()
+        other_m_id = other_m.id
+
+    with app.app_context(), tenant_context(org_a.id):
+        cur_trek = Trek.query.filter_by(organization_id=org_a.id, name="Current Peak Trek").first()
+        cur_u = make_user(org_a, email="adder_a@example.com")
+        assert media_service.handle_add_past_media(cur_trek, [str(other_m_id)], cur_u) == 0

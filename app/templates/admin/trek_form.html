@@ -92,10 +92,15 @@
         {{ form.thumbnail(class="form-control") }}
         <div class="form-text">Upload a scenic banner image (JPG, PNG, WEBP).</div>
         {% if trek and trek.thumbnail_filename %}
-        <div class="mt-2">
-          <span class="text-muted small d-block mb-1">Current Thumbnail:</span>
-          <img src="{{ url_for('static', filename='uploads/treks/' ~ trek.thumbnail_filename) }}" 
-               alt="Thumbnail" style="height: 100px; border-radius: 8px; object-fit: cover;">
+        <div class="mt-2 d-flex align-items-end gap-3 flex-wrap">
+          <div>
+            <span class="text-muted small d-block mb-1">Current Thumbnail:</span>
+            <img src="{{ url_for('static', filename='uploads/treks/' ~ trek.thumbnail_filename) }}" 
+                 alt="Thumbnail" style="height: 100px; border-radius: 8px; object-fit: cover;">
+          </div>
+          <button type="submit" form="removeCoverFormDetails" class="btn btn-sm btn-outline-danger" onclick="return confirm('Remove the current cover thumbnail?');">
+            <i class="bi bi-trash me-1"></i> Remove Cover
+          </button>
         </div>
         {% endif %}
       </div>
@@ -110,6 +115,12 @@
         <button type="submit" class="btn btn-primary px-4 fw-semibold">Save Trek Details</button>
       </div>
     </form>
+    {% if trek and trek.thumbnail_filename %}
+      <form id="removeCoverFormDetails" method="POST" action="{{ base_url }}/media/cover/delete">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next_tab" value="details">
+      </form>
+    {% endif %}
   </div>
 {% elif active_tab == 'itinerary' %}
   <!-- Dedicated Workspace: Itinerary Builder -->
